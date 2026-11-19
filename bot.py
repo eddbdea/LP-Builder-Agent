@@ -7,6 +7,7 @@
 
 # 1. Importuri
 import asyncio
+import base64
 import html
 import json
 import logging
@@ -526,9 +527,29 @@ def text_din_rezultat(continut):
     return ""
 
 
-async def intreaba_claude(chat_id, text, progres):
+def bucata_poza(cale):
+    # NOU: transformă o poză într-o „bucată” de mesaj pe care Claude o vede direct, ca în chat
+    tip = mimetypes.guess_type(str(cale))[0] or "image/jpeg"
+    if tip == "image/jpg":
+        tip = "image/jpeg"
+    date = base64.standard_b64encode(Path(cale).read_bytes()).decode()
+    return {"type": "image", "source": {"type": "base64", "media_type": tip, "data": date}}
+
+
+async def mesaj_cu_poze(text, poze):
+    # Claude primește textul și pozele în același mesaj
+    continut = [bucata_poza(c) for c in poze] + [{"type": "text", "text": text}]
+    yield {"type": "user", "message": {"role": "user", "content": continut},
+           "parent_tool_use_id": None, "session_id": "default"}
+
+
+async def intreaba_claude(chat_id, text, progres, poze=None):
     client = await ia_conversatia(chat_id)
-    await client.query(text + "\n\n(Dacă folosești copywriter-ul, așteaptă-i rezultatul în acest răspuns; nu-l lăsa în fundal.)")
+    text = text + "\n\n(Dacă folosești copywriter-ul, așteaptă-i rezultatul în acest răspuns; nu-l lăsa în fundal.)"
+    if poze:
+        await client.query(mesaj_cu_poze(text, poze))     # NOU: pozele merg direct la Claude
+    else:
+        await client.query(text)
     raspuns = await citeste_raspuns(client, chat_id, progres)
 
     # NOU: plasă de siguranță – dacă răspunsul s-a încheiat, dar copywriter-ul n-a terminat,
@@ -709,7 +730,7 @@ async def trimite_frumos(update: Update, text, butoane=False):
 
 
 # 12. Partea comună: trimite un text la Claude și răspunde în Telegram
-async def proceseaza(update: Update, text):
+async def proceseaza(update: Update, text, poze=None):
     chat_id = update.effective_chat.id
     lacat = lacate.setdefault(chat_id, asyncio.Lock())
     async with lacat:
@@ -719,7 +740,7 @@ async def proceseaza(update: Update, text):
         urmarire = asyncio.create_task(arata_progres(update.effective_chat, stare, progres, stop))
         log.info("chat %s · mesaj nou: %s", chat_id, text[:80].replace("\n", " "))
         try:
-            raspuns = await intreaba_claude(chat_id, text, progres)
+            raspuns = await intreaba_claude(chat_id, text, progres, poze)
             durata = int(time.time() - progres["start"])
             log.info("chat %s · gata în %ss", chat_id, durata)
             eroare_aparuta = False
@@ -790,8 +811,19 @@ FORMATE_SHOPIFY = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 LIMITA_TELEGRAM = 20 * 1024 * 1024    # un bot Telegram poate descărca fișiere de max. 20 MB
 
 
+FORMATE_CLAUDE = {".jpg", ".jpeg", ".png", ".webp", ".gif"}   # ce poate vedea Claude direct
+LIMITA_CLAUDE = 4 * 1024 * 1024                              # peste ~5 MB Claude refuză poza
+
+
 def copie_pentru_claude(cale):
-    from PIL import Image, ImageOps
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        # Pillow nu e instalat: folosim poza așa cum e, dacă se poate
+        log.warning("Pillow nu e instalat. Rulează: pip install -r requirements.txt")
+        if cale.suffix.lower() in FORMATE_CLAUDE and cale.stat().st_size < LIMITA_CLAUDE:
+            return cale
+        raise
     try:
         from pillow_heif import register_heif_opener
         register_heif_opener()                      # ca Pillow să poată deschide HEIC de pe iPhone
@@ -800,10 +832,28 @@ def copie_pentru_claude(cale):
     with Image.open(cale) as img:
         img = ImageOps.exif_transpose(img)          # rotită corect, ca în telefon
         img = img.convert("RGB")
-        img.thumbnail((2000, 2000))                 # destul de mare ca să vadă detaliile
+        img.thumbnail((1600, 1600))                 # destul de mare ca să vadă detaliile
         copie = cale.with_name(cale.stem + "-vizualizare.jpg")
-        img.save(copie, "JPEG", quality=88)
+        img.save(copie, "JPEG", quality=85)
     return copie
+
+
+# NOU: când trimiți mai multe poze deodată (album), Telegram le trimite pe rând.
+# Le strângem 2 secunde și i le dăm lui Claude într-un singur mesaj.
+albume = {}
+
+
+async def trimite_albumul(cheie):
+    await asyncio.sleep(2)
+    album = albume.pop(cheie)
+    text_insotitor = album["text"] or "Uită-te la poze și spune-mi ce produs e."
+    poze, shopify = album["poze"], album["shopify"]
+    prompt = (
+        f"Utilizatorul a trimis {len(poze)} {'poză' if len(poze) == 1 else 'poze'} (le vezi în acest mesaj).\n"
+        f"Dacă trebuie urcate în Shopify, folosește fișierele, în ordine: {', '.join(str(c) for c in shopify)}\n"
+        f"Mesajul lui: {text_insotitor}"
+    )
+    await proceseaza(album["update"], prompt, poze=poze)
 
 
 async def primeste_poza(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -836,18 +886,21 @@ async def primeste_poza(update: Update, context: ContextTypes.DEFAULT_TYPE):
         vizualizare = await asyncio.to_thread(copie_pentru_claude, cale)
     except Exception:
         log.exception("Nu am putut deschide poza %s", cale)
-        await mesaj.reply_text("Nu am putut deschide poza asta. Încearcă s-o trimiți ca poză, nu ca fișier.")
+        await mesaj.reply_text("Nu am putut deschide poza asta. Dacă ai trimis-o ca fișier, încearcă s-o trimiți ca poză. "
+                               "Dacă tot nu merge, în terminal rulează: pip install -r requirements.txt")
         return
     pentru_shopify = cale if extensie in FORMATE_SHOPIFY else vizualizare
 
-    text_insotitor = mesaj.caption or "Uită-te la poză și spune-mi ce produs e."
-    prompt = (
-        f"Utilizatorul a trimis o poză.\n"
-        f"Ca s-o vezi, deschide cu unealta Read: {vizualizare}\n"
-        f"Dacă trebuie urcată în Shopify, folosește fișierul: {pentru_shopify}\n"
-        f"Mesajul lui: {text_insotitor}"
-    )
-    await proceseaza(update, prompt)
+    # una sau mai multe poze trimise împreună → un singur mesaj către Claude
+    cheie = (mesaj.chat_id, mesaj.media_group_id or mesaj.message_id)
+    album = albume.get(cheie)
+    if album is None:
+        album = albume[cheie] = {"update": update, "poze": [], "shopify": [], "text": ""}
+        asyncio.create_task(trimite_albumul(cheie))
+    album["poze"].append(vizualizare)
+    album["shopify"].append(pentru_shopify)
+    if mesaj.caption:
+        album["text"] = mesaj.caption
 
 
 # 15. Comenzi

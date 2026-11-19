@@ -149,7 +149,7 @@ Designul comun (butoane, bandă finală, meniu, culori) e în fișierele comune 
 
 ## 3ter. Poze
 
-Pozele trimise de utilizator pe Telegram sunt salvate în folderul `uploads/` (calea exactă apare în mesaj).
+Pozele trimise de utilizator pe Telegram le vezi direct în mesaj (una sau mai multe odată). Sunt salvate și în folderul `uploads/`; căile exacte pentru Shopify apar în text, în aceeași ordine ca pozele.
 
 - **Poză la produs** (principală sau în galerie): unealta `incarca_poza` cu `unde: "produs"` și `product_id`.
   Pentru „înlocuiește poza”: întâi o adaugi pe cea nouă, apoi o ștergi pe cea veche cu `productDeleteMedia` (prin `shopify_graphql`), iar dacă trebuie să fie prima, o muți cu `productReorderMedia`.
