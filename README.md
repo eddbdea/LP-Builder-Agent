@@ -1,4 +1,4 @@
-# 🤖 Onyx — agentul SuperPractic pe Telegram
+# 🤖 Onyx — Agent Pagini Shopify & Texte Reclame
 
 Îi trimiți pe Telegram linkul unui produs. Onyx:
 1. face research și scrie textele paginii de produs;
