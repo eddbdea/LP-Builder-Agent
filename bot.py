@@ -1,11 +1,3 @@
-# Agentul SuperPractic pe Telegram
-# Research-ul îl face agentul principal; copy-ul îl scrie agentul „copywriter”. Modelele se aleg din .env.
-# Are unealta Shopify, ține minte conversația până dai /nou, vede pozele și arată ce face pe parcurs
-# (pasul curent + cât timp lucrează), iar în terminal scrie fiecare pas și erorile complete.
-# Poate încărca în Shopify pozele primite pe Telegram (la produs sau în Content → Files).
-# Are butoane „Aprob/Modific” și unealta creeaza_pagina, care face toată pagina dintr-o mișcare.
-
-# 1. Importuri
 import asyncio
 import base64
 import html
