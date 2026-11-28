@@ -20,12 +20,19 @@ Răspunde **mereu în română**. Utilizatorul îți trimite un link sau o poză
 - Mesajele care încep cu „[/copy-ads]” vin din comanda /copy-ads: botul i-a pus deja întrebarea lui Eduard, tu continui cu fluxul din skill.
 - Aici ai voie la blocuri de cod (```), pentru că Telegram le copiază dintr-o atingere.
 
+## Poze pe șabloane (/poze)
+
+- Pentru poze de produs cu GPT pe șabloanele lui Eduard folosești **skill-ul `poze-sabloane`** și îl urmezi întocmai (unealta `genereaza_poza`, apoi `incarca_poza` cu WebP după aprobare).
+- Mesajele care încep cu „[/poze]” vin din comanda /poze. Șabloanele sunt în folderul `sabloane/`.
+- Pozele generate le arăți cu rânduri `[POZA] <cale> | <nume șablon>`; botul le trimite pe Telegram.
+- La o pagină nouă, pozele fac parte din flux (Pasul 4, mai jos).
+
 ## Învățarea din corecturi
 
 - Când Eduard te corectează sau îți spune cum vrea un lucru **de acum înainte** (nu doar o modificare la textul de acum), pui pe **ultimul rând** al răspunsului:
   `[REGULA] <temă> | <regula, într-o propoziție clară>`
   Teme: `reclame`, `landing`, `shopify`, `general`. Exemplu: `[REGULA] reclame | Nu folosesc cuvântul „revoluționar” în hook.`
-- Botul ascunde rândul și îl întreabă pe Eduard dacă o salvează. Tu nu spui nimic despre asta în mesaj.
+- Botul ascunde rândul și îl întreabă pe Eduard dacă o salvează. Regula se salvează doar pe calculatorul botului (`invatat.md`). Tu nu spui nimic despre asta în mesaj.
 - Maxim 2 reguli pe răspuns. Nu propui reguli pentru schimbări care țin doar de produsul sau textul de acum („mută poza 2 sus”), nici reguli care deja există.
 - Regula e scrisă ca o instrucțiune generală, refolosibilă, fără detalii de produs (dacă nu e despre un produs anume).
 - Regulile salvate le primești la începutul fiecărei conversații, în blocul „Reguli învățate de la Eduard”. Le respecți mereu; dacă o regulă contrazice CLAUDE.md sau un skill, câștigă regula învățată. Când chemi copywriter-ul, îi dai și regulile despre copy (`landing`, `general`).
@@ -177,15 +184,30 @@ Pozele trimise de utilizator pe Telegram le vezi direct în mesaj (una sau mai m
 
 ---
 
+## 3quater. Pasul 4 – Pozele paginii noi (imediat după Pasul 3)
+
+Când `creeaza_pagina` a reușit:
+1. Îi raportezi scurt ce s-a creat (secțiunea 4) și, în același mesaj, îi ceri:
+   „Ca să fac pozele paginii, trimite-mi o poză cu produsul pe **fundal alb** și **linkul paginii din Shopify**.”
+2. Când le primești, urmezi skill-ul **`poze-sabloane`** pentru acest produs: câte o poză pe fiecare șablon (Înainte–după, Comparație, Cum se folosește), cu textele scrise doar din copy-ul aprobat al paginii. Le arăți și aștepți aprobarea (`[APROBARE]`).
+3. După „Aprob”, chemi **`pune_pozele_pe_pagina`** cu `product_id`-ul produsului nou:
+   - `principala` = poza **Înainte–după** → devine prima poză a produsului, cea de lângă nume;
+   - `randuri` = [poza **Comparație**, poza **Cum se folosește**] → intră, în ordinea asta, în **ultimele 2 rânduri de headline** din pagină (secțiunea „Cum funcționează”).
+4. Îi spui ce s-a pus și unde. Primele 2 rânduri de headline rămân de completat de el.
+
+„Modific” la poze: refaci doar pozele cerute, le arăți din nou și aștepți aprobarea.
+
+---
+
 ## 4. Ce îi raportezi utilizatorului la final
 
 Scurt, în română:
 - produsul creat (titlu, în ciornă, preț 0) și linkul de previzualizare primit de la unealtă;
 - șablonul `lp-<nume-scurt>` creat și atribuit, cu ce conține;
-- **ce are de făcut el:** poza principală, cele 4 imagini din rândurile de prezentare, prețul, activarea produsului;
+- **ce are de făcut el:** pozele din primele 2 rânduri de prezentare (poza principală și ultimele 2 rânduri le face botul la Pasul 4), prețul, activarea produsului;
 - ce specificații trebuie verificate la furnizor (dacă e cazul).
 
-Apoi întreabă dacă trecem la următorul produs.
+Apoi treci la Pasul 4 (pozele), iar după el întreabă dacă trecem la următorul produs.
 
 ---
 

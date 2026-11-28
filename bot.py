@@ -4,7 +4,9 @@ import html
 import json
 import logging
 import re
+import shutil
 import subprocess
+import unicodedata
 import mimetypes
 import os
 import time
@@ -52,6 +54,20 @@ SHOP = os.environ["SHOPIFY_STORE"]                       # b77w9x-rx.myshopify.c
 SHOP_CLIENT_ID = os.environ["SHOPIFY_CLIENT_ID"]
 SHOP_CLIENT_SECRET = os.environ["SHOPIFY_CLIENT_SECRET"]
 API_VERSION = os.getenv("SHOPIFY_API_VERSION", "2026-10")
+
+# NOU: pozele făcute cu GPT, după șabloanele tale
+OPENAI_KEY = os.getenv("OPENAI_API_KEY", "")
+CODEX = shutil.which("codex") or ""
+CODEX_EFFORT = os.getenv("CODEX_EFFORT", "medium")   # cât „gândește” Codex înainte de poză: low / medium / high / ultra
+# „chatgpt” = prin Codex, pe abonamentul ChatGPT (Plus/Pro); „api” = cu cheia OpenAI, plătit pe poză
+POZE_PRIN = os.getenv("POZE_PRIN", "chatgpt" if CODEX or not OPENAI_KEY else "api").lower()
+OPENAI_MODEL_POZE = os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.5-sunburst")
+OPENAI_CALITATE = os.getenv("OPENAI_IMAGE_QUALITY", "high")
+SABLOANE = FOLDER / "sabloane"
+SABLOANE.mkdir(exist_ok=True)
+GENERATE = POZE / "generate"
+GENERATE.mkdir(exist_ok=True)
+MARIMI = {"patrat": "1024x1024", "vertical": "1024x1536", "orizontal": "1536x1024"}
 
 MODEL_RESEARCH = os.getenv("MODEL_RESEARCH", "sonnet")
 EFFORT_RESEARCH = os.getenv("EFFORT_RESEARCH", "medium")
@@ -418,8 +434,367 @@ async def creeaza_pagina(a):
         return raspuns_unealta("\n".join(pasi_facuti) + f"\nEROARE: {e}")
 
 
+# 4d. NOU: șabloanele de poze și generarea cu GPT
+def nume_simplu(text):
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:40] or "sablon"
+
+
+def lista_sabloane():
+    rezultat = []
+    for dosar in sorted(d for d in SABLOANE.iterdir() if d.is_dir()):
+        model = next((f for f in dosar.iterdir() if f.stem == "model"), None)
+        info = (dosar / "sablon.md").read_text(encoding="utf-8") if (dosar / "sablon.md").exists() else ""
+        if model:
+            rezultat.append({"slug": dosar.name, "model": model, "info": info,
+                             "nume": (info.splitlines() or [dosar.name])[0].lstrip("# ").strip() or dosar.name})
+    return rezultat
+
+
+def format_poza(cale):
+    try:
+        from PIL import Image
+        with Image.open(cale) as img:
+            l, h = img.size
+    except Exception:
+        return "patrat"
+    if h > l * 1.15:
+        return "vertical"
+    if l > h * 1.15:
+        return "orizontal"
+    return "patrat"
+
+
+async def citeste_poza_produs(sursa):
+    if sursa.startswith("http"):
+        async with httpx.AsyncClient(timeout=60, follow_redirects=True) as http:
+            r = await http.get(sursa)
+        r.raise_for_status()
+        tip = r.headers.get("content-type", "image/png").split(";")[0]
+        return r.content, tip
+    cale = Path(sursa).resolve()
+    if POZE.resolve() not in cale.parents or not cale.is_file():
+        raise ValueError(f"{sursa} nu e un link și nici o poză din folderul uploads")
+    return cale.read_bytes(), mimetypes.guess_type(cale.name)[0] or "image/jpeg"
+
+
+async def poza_prin_api(sablon, produs, prompt, marime, png):
+    """Cu cheia API OpenAI (plătit pe poză). Întoarce textul erorii sau None."""
+    fisiere = [("image[]", (sablon["model"].name, sablon["model"].read_bytes(),
+                            mimetypes.guess_type(sablon["model"].name)[0] or "image/png"))]
+    fisiere += [("image[]", (f"produs{i}.{tip.split('/')[-1]}", date, tip)) for i, (date, tip) in enumerate(produs, 1)]
+    try:
+        async with httpx.AsyncClient(timeout=300) as http:
+            r = await http.post("https://api.openai.com/v1/images/edits",
+                                headers={"Authorization": f"Bearer {OPENAI_KEY}"},
+                                data={"model": OPENAI_MODEL_POZE, "prompt": prompt, "size": marime,
+                                      "quality": OPENAI_CALITATE, "n": "1"},
+                                files=fisiere)
+        date = r.json()
+    except Exception as e:
+        return f"N-am putut vorbi cu OpenAI: {e}"
+    if r.status_code != 200 or not date.get("data"):
+        return f"OpenAI a refuzat (HTTP {r.status_code}): {(date.get('error') or {}).get('message', str(date)[:400])}"
+    png.write_bytes(base64.b64decode(date["data"][0]["b64_json"]))
+    return None
+
+
+EXTENSII_TIP = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}
+INCEPUT_POZA = re.compile(r"(iVBORw0KGgo[A-Za-z0-9+/=]{2000,}|/9j/[A-Za-z0-9+/=]{2000,})")
+
+
+def cauta_poza_noua(lucru, inceput):
+    """Unde poate ajunge poza făcută de Codex: în folderul de lucru, în ~/.codex sau în jurnalul sesiunii."""
+    if (lucru / "rezultat.png").is_file():
+        return (lucru / "rezultat.png").read_bytes()
+    for f in sorted(lucru.glob("*"), key=lambda x: x.stat().st_mtime, reverse=True):
+        if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") and not f.name.startswith(("sablon", "produs")):
+            return f.read_bytes()
+    acasa = Path.home() / ".codex"
+    if acasa.exists():
+        noi = [f for f in acasa.rglob("*") if f.is_file() and f.stat().st_mtime >= inceput]
+        for f in sorted(noi, key=lambda x: x.stat().st_mtime, reverse=True):
+            if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+                return f.read_bytes()
+        for f in sorted(noi, key=lambda x: x.stat().st_mtime, reverse=True):
+            if f.suffix == ".jsonl":
+                bucati_b64 = INCEPUT_POZA.findall(f.read_text(encoding="utf-8", errors="ignore"))
+                if bucati_b64:                          # ultima e poza făcută (primele sunt pozele trimise)
+                    return base64.b64decode(bucati_b64[-1] + "=" * (-len(bucati_b64[-1]) % 4))
+    return None
+
+
+async def poza_prin_chatgpt(sablon, produs, prompt, marime, png):
+    """Prin Codex, pe abonamentul ChatGPT (Plus/Pro), fără cheie API. Întoarce textul erorii sau None."""
+    lucru = GENERATE / f"lucru-{png.stem}"
+    lucru.mkdir(parents=True, exist_ok=True)
+    try:
+        model = lucru / f"sablon{sablon['model'].suffix.lower()}"
+        shutil.copy(sablon["model"], model)
+        intrari = [model]
+        for i, (date, tip) in enumerate(produs, 1):
+            f = lucru / f"produs{i}{EXTENSII_TIP.get(tip, '.png')}"
+            f.write_bytes(date)
+            intrari.append(f)
+        latime, inaltime = (marime.split("x") + ["", ""])[:2] if "x" in marime else ("", "")
+        cerere = (
+            "Use $imagegen to create exactly ONE image (image edit with the attached reference images). "
+            f"Input images: Image 1 = {model.name} (the design template); "
+            + "; ".join(f"Image {i + 2} = {f.name} (the real product)" for i, f in enumerate(intrari[1:]))
+            + ".\n\n" + prompt
+            + (f"\n\nOutput size: {latime}x{inaltime} pixels." if latime else "")
+            + "\n\nSave the final image as ./rezultat.png in the current folder. Do nothing else."
+        )
+        # pozele toate după un singur -i (separate prin virgulă); cererea o trimitem pe stdin,
+        # altfel Codex o ia drept încă o poză și răspunde „No prompt provided”
+        comanda = [CODEX, "exec", "--skip-git-repo-check", "-C", str(lucru), "-s", "workspace-write",
+                   "-c", f"model_reasoning_effort={CODEX_EFFORT}",
+                   "-i", ",".join(str(f) for f in intrari)]
+        inceput = time.time() - 2
+        try:
+            r = await asyncio.to_thread(subprocess.run, comanda, input=cerere, capture_output=True, text=True,
+                                        encoding="utf-8", errors="ignore", timeout=900,
+                                        env={**os.environ, "NO_COLOR": "1"})
+        except subprocess.TimeoutExpired:
+            return "Codex n-a terminat poza în 15 minute."
+        date = cauta_poza_noua(lucru, inceput)
+        if not date:
+            log.warning("Codex n-a făcut poza (cod %s). Ultimele rânduri:\n%s", r.returncode,
+                        ((r.stdout or "") + "\n" + (r.stderr or "")).strip()[-2000:])
+            jurnal = (r.stderr or r.stdout or "").strip()[-600:]
+            if "login" in jurnal.lower() or "auth" in jurnal.lower():
+                return "Codex nu e logat în contul ChatGPT. Pe calculatorul botului rulează: codex login"
+            return f"Codex n-a făcut poza (cod {r.returncode}). Ultimele mesaje:\n{jurnal}"
+        png.write_bytes(date)
+        return None
+    finally:
+        shutil.rmtree(lucru, ignore_errors=True)
+
+
+@tool(
+    "genereaza_poza",
+    "Face o poză cu GPT după unul dintre șabloanele lui Eduard (folderul sabloane). "
+    "'sablon' = slug-ul șablonului (din sabloane/<slug>/sablon.md). "
+    "'poze_produs' = 1–4 poze reale ale produsului: linkuri (ex. din Shopify) sau căi din uploads. "
+    "'instructiuni' = ce să facă: ce produs pune în locul celui din șablon, textele EXACTE în română "
+    "(cu diacritice) care apar în poză și orice detaliu de compoziție. "
+    "Întoarce calea pozei pentru Telegram (PNG) și a variantei WebP pentru Shopify.",
+    {
+        "type": "object",
+        "properties": {
+            "sablon": {"type": "string"},
+            "poze_produs": {"type": "array", "items": {"type": "string"}},
+            "instructiuni": {"type": "string"},
+        },
+        "required": ["sablon", "poze_produs", "instructiuni"],
+    },
+)
+async def genereaza_poza(args):
+    if POZE_PRIN == "api" and not OPENAI_KEY:
+        return raspuns_unealta("Lipsește OPENAI_API_KEY în .env. Spune-i lui Eduard să o adauge "
+                               "(rulează din nou configureaza.py) și să repornească botul.")
+    if POZE_PRIN == "chatgpt" and not CODEX:
+        return raspuns_unealta("Codex nu e instalat, așa că nu pot folosi contul ChatGPT. Spune-i lui Eduard "
+                               "să ruleze din nou instalarea (sau: npm install -g @openai/codex, apoi codex login).")
+    sablon = next((x for x in lista_sabloane() if x["slug"] == args["sablon"]), None)
+    if not sablon:
+        return raspuns_unealta(f"Nu există șablonul „{args['sablon']}”. Șabloane: "
+                               + ", ".join(x["slug"] for x in lista_sabloane()))
+    try:
+        produs = [await citeste_poza_produs(x) for x in args["poze_produs"][:4]]
+    except Exception as e:
+        return raspuns_unealta(f"N-am putut citi pozele produsului: {e}")
+    if not produs:
+        return raspuns_unealta("Am nevoie de cel puțin o poză reală a produsului.")
+
+    prompt = (
+        "Image 1 is a DESIGN TEMPLATE. Keep its layout, composition, background style, colors, typography style, "
+        "graphic elements and proportions as close as possible. "
+        f"Images 2 to {len(produs) + 1} show the REAL PRODUCT: reproduce it faithfully (shape, colors, labels, "
+        "details) and put it in place of the product shown in the template. "
+        "Replace every text in the template with the texts given below, written EXACTLY as given, in Romanian, "
+        "with correct diacritics (ă, â, î, ș, ț). Do not add any other text, logos or watermarks. "
+        "Photorealistic, sharp, e-commerce quality.\n\n"
+        f"Template notes from the designer:\n{sablon['info']}\n\nInstructions for this image:\n{args['instructiuni']}"
+    )
+    marime = MARIMI.get(format_poza(sablon["model"]), "auto")
+    nume = f"{datetime.now():%Y%m%d-%H%M%S}-{sablon['slug']}"
+    png = GENERATE / f"{nume}.png"
+    if POZE_PRIN == "chatgpt":
+        eroare = await poza_prin_chatgpt(sablon, produs, prompt, marime, png)
+    else:
+        eroare = await poza_prin_api(sablon, produs, prompt, marime, png)
+    if eroare:
+        return raspuns_unealta(eroare)
+
+    # NOU: micșorăm la „Mărime finală: 500x500” din sablon.md (GPT face minim 1024 px)
+    finala = re.search(r"M[ăa]rime final[ăa]\s*:\s*(\d+)\s*[x×]\s*(\d+)", sablon["info"], re.I)
+    if finala:
+        try:
+            from PIL import Image
+            with Image.open(png) as img:
+                img = img.convert("RGB").resize((int(finala.group(1)), int(finala.group(2))), Image.LANCZOS)
+                img.save(png, "PNG")
+        except Exception as e:
+            log.warning("N-am putut micșora poza: %s", e)
+
+    webp = GENERATE / f"{nume}.webp"
+    try:
+        from PIL import Image
+        with Image.open(png) as img:
+            img.save(webp, "WEBP", quality=85, method=6)
+    except Exception as e:
+        webp = None
+        log.warning("N-am putut face WebP: %s", e)
+    log.info("poză generată: %s (%s)", png.name, sablon["slug"])
+    return raspuns_unealta(
+        f"Gata, șablonul „{sablon['nume']}”.\nPNG (pentru Telegram): {png}\n"
+        + (f"WebP (pentru Shopify, cu incarca_poza): {webp}\n" if webp else "WebP: n-a mers, urcă PNG-ul.\n")
+        + f"Pune în răspuns, pe un rând separat: [POZA] {png} | {sablon['nume']}")
+
+
+# 4e. NOU: pune pozele aprobate pe pagina produsului nou
+async def urca_in_shopify(cale):
+    """Urcă un fișier în spațiul temporar Shopify; întoarce resourceUrl sau ridică eroare."""
+    tip = mimetypes.guess_type(cale.name)[0] or "image/png"
+    continut = cale.read_bytes()
+    r = await graphql(
+        """mutation($input: [StagedUploadInput!]!) { stagedUploadsCreate(input: $input) {
+             stagedTargets { url resourceUrl parameters { name value } } userErrors { field message } } }""",
+        {"input": [{"resource": "IMAGE", "filename": cale.name, "mimeType": tip,
+                    "httpMethod": "POST", "fileSize": str(len(continut))}]},
+    )
+    tinte = ((r.get("data") or {}).get("stagedUploadsCreate") or {}).get("stagedTargets")
+    if not tinte:
+        raise RuntimeError(f"Shopify n-a dat loc de încărcare: {r}")
+    tinta = tinte[0]
+    async with httpx.AsyncClient(timeout=120) as http:
+        up = await http.post(tinta["url"], data={p["name"]: p["value"] for p in tinta["parameters"]},
+                             files={"file": (cale.name, continut, tip)})
+    if up.status_code >= 300:
+        raise RuntimeError(f"Încărcarea a eșuat: HTTP {up.status_code}")
+    return tinta["resourceUrl"]
+
+
+def poza_buna(cale_png):
+    """Pentru Shopify folosim WebP-ul de lângă PNG, dacă există."""
+    cale = Path(cale_png).resolve()
+    if GENERATE.resolve() not in cale.parents:
+        raise ValueError(f"{cale_png} nu e o poză generată de bot")
+    webp = cale.with_suffix(".webp")
+    return webp if webp.is_file() else cale
+
+
+@tool(
+    "pune_pozele_pe_pagina",
+    "DOAR după ce Eduard aprobă pozele. Pune pozele generate pe produsul nou: 'principala' (calea PNG a pozei "
+    "Înainte–după) devine prima poză a produsului, cea de lângă nume; 'randuri' (2 căi PNG: Comparație, apoi "
+    "Cum se folosește) intră în ultimele 2 rânduri de headline din pagină (secțiunea features). Folosește singur "
+    "varianta WebP. 'product_id' = gid://shopify/Product/...; 'titlu' = titlul produsului, pentru textul alternativ.",
+    {
+        "type": "object",
+        "properties": {
+            "product_id": {"type": "string"},
+            "titlu": {"type": "string"},
+            "principala": {"type": "string"},
+            "randuri": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 2},
+        },
+        "required": ["product_id", "principala", "randuri"],
+    },
+)
+async def pune_pozele_pe_pagina(args):
+    pasi_facuti, pid, titlu = [], args["product_id"], args.get("titlu", "")
+    try:
+        # 1. poza principală -> prima poză a produsului
+        cale = poza_buna(args["principala"])
+        r = await graphql("query($id: ID!) { product(id: $id) { title templateSuffix media(first: 50) { nodes { id } } } }",
+                          {"id": pid})
+        produs = (r.get("data") or {}).get("product")
+        if not produs:
+            return raspuns_unealta(f"Nu găsesc produsul {pid}.")
+        titlu = titlu or produs["title"]
+        vechi = {n["id"] for n in produs["media"]["nodes"]}
+        sursa = await urca_in_shopify(cale)
+        r = await graphql(
+            """mutation($product: ProductUpdateInput!, $media: [CreateMediaInput!]) {
+                 productUpdate(product: $product, media: $media) {
+                   product { media(first: 50) { nodes { id } } } userErrors { field message } } }""",
+            {"product": {"id": pid},
+             "media": [{"originalSource": sursa, "mediaContentType": "IMAGE", "alt": f"{titlu} – înainte și după"}]},
+        )
+        rez = r["data"]["productUpdate"]
+        if rez["userErrors"]:
+            return raspuns_unealta(f"Shopify a refuzat poza principală: {rez['userErrors']}")
+        noua = [n["id"] for n in rez["product"]["media"]["nodes"] if n["id"] not in vechi]
+        if noua:
+            r = await graphql(
+                """mutation($id: ID!, $moves: [MoveInput!]!) { productReorderMedia(id: $id, moves: $moves) {
+                     job { id } mediaUserErrors { field message } } }""",
+                {"id": pid, "moves": [{"id": noua[0], "newPosition": "0"}]},
+            )
+        pasi_facuti.append(f"Poza principală ({cale.name}) e prima la produs")
+
+        # 2. pozele pentru rânduri -> Content → Files, apoi în ultimele rânduri din pagină
+        referinte = []
+        for cale_png in args["randuri"]:
+            cale = poza_buna(cale_png)
+            sursa = await urca_in_shopify(cale)
+            r = await graphql(
+                """mutation($files: [FileCreateInput!]!) { fileCreate(files: $files) {
+                     files { id } userErrors { field message } } }""",
+                {"files": [{"originalSource": sursa, "contentType": "IMAGE", "filename": cale.name, "alt": titlu}]},
+            )
+            fisier = (r["data"]["fileCreate"]["files"] or [{}])[0].get("id")
+            nume = cale.name
+            for _ in range(15):                      # așteptăm să fie gata, ca să aflăm numele final
+                await asyncio.sleep(2)
+                q = await graphql("query($id: ID!) { node(id: $id) { ... on MediaImage { fileStatus image { url } } } }",
+                                  {"id": fisier})
+                nod = (q.get("data") or {}).get("node") or {}
+                if nod.get("fileStatus") == "READY" and (nod.get("image") or {}).get("url"):
+                    nume = nod["image"]["url"].split("?")[0].rsplit("/", 1)[-1]
+                    break
+            referinte.append(f"shopify://shop_images/{nume}")
+        pasi_facuti.append("Pozele pentru rânduri sunt în Content → Files")
+
+        sufix = produs.get("templateSuffix")
+        if not sufix:
+            return raspuns_unealta("\n".join(pasi_facuti) + "\nProdusul nu are șablon propriu (templateSuffix), "
+                                   "așa că n-am pus pozele în rânduri. Referințe: " + ", ".join(referinte))
+        theme_id, _ = await tema_live()
+        nume_fisier = f"templates/product.{sufix}.json"
+        continut = await citeste_fisier_tema(theme_id, nume_fisier)
+        if not continut:
+            return raspuns_unealta("\n".join(pasi_facuti) + f"\nNu găsesc {nume_fisier} în tema live.")
+        sablon = fara_comentariu(continut)
+        sectiune = sablon["sections"].get("features") or {}
+        ordine = sectiune.get("block_order") or list((sectiune.get("blocks") or {}).keys())
+        tinte = ordine[-len(referinte):]
+        for cheie, ref in zip(tinte, referinte):
+            sectiune["blocks"][cheie]["settings"]["image"] = ref
+        json_min = json.dumps(sablon, ensure_ascii=False, separators=(",", ":"))
+        r = await graphql(
+            """mutation($t: ID!, $f: [OnlineStoreThemeFilesUpsertFileInput!]!) {
+                 themeFilesUpsert(themeId: $t, files: $f) { upsertedThemeFiles { filename } userErrors { field message } } }""",
+            {"t": theme_id, "f": [{"filename": nume_fisier, "body": {"type": "TEXT", "value": json_min}}]},
+        )
+        rez = (r.get("data") or {}).get("themeFilesUpsert")
+        if not rez or rez["userErrors"]:
+            return raspuns_unealta("\n".join(pasi_facuti) + f"\nShopify a refuzat șablonul: {rez['userErrors'] if rez else r}")
+        inapoi = fara_comentariu(await citeste_fisier_tema(theme_id, nume_fisier) or "{}")
+        puse = [inapoi["sections"]["features"]["blocks"][k]["settings"].get("image") for k in tinte]
+        pasi_facuti.append(f"Rândurile {', '.join(tinte)} din pagină au pozele noi: {puse}")
+        return raspuns_unealta("\n".join(pasi_facuti))
+    except Exception as e:
+        log.exception("pune_pozele_pe_pagina")
+        return raspuns_unealta("\n".join(pasi_facuti) + f"\nEROARE: {e}")
+
+
 server_shopify = create_sdk_mcp_server(name="shopify", version="1.0.0",
-                                       tools=[shopify_graphql, incarca_poza, creeaza_pagina])
+                                       tools=[shopify_graphql, incarca_poza, creeaza_pagina, genereaza_poza,
+                                              pune_pozele_pe_pagina])
+UNEALTA_GPT = "mcp__shopify__genereaza_poza"
+UNEALTA_PUNE_POZE = "mcp__shopify__pune_pozele_pe_pagina"
 UNEALTA_SHOPIFY = "mcp__shopify__shopify_graphql"
 UNEALTA_POZA = "mcp__shopify__incarca_poza"
 UNEALTA_PAGINA = "mcp__shopify__creeaza_pagina"
@@ -442,7 +817,8 @@ optiuni = ClaudeAgentOptions(
     cwd=str(FOLDER),
     setting_sources=["project"],
     mcp_servers={"shopify": server_shopify},
-    allowed_tools=["WebSearch", "WebFetch", "Agent", "Read", "Skill", UNEALTA_SHOPIFY, UNEALTA_POZA, UNEALTA_PAGINA],
+    allowed_tools=["WebSearch", "WebFetch", "Agent", "Read", "Skill", UNEALTA_SHOPIFY, UNEALTA_POZA, UNEALTA_PAGINA,
+                   UNEALTA_GPT, UNEALTA_PUNE_POZE],
     disallowed_tools=["Bash", "Edit", "Write", "NotebookEdit", "TodoWrite"],
     agents={"copywriter": copywriter},
     max_turns=40,
@@ -459,6 +835,7 @@ ultima_limita = {}
 
 # NOU: regulile învățate din corecturile lui Eduard (salvate cu butonul „Salvează regula”)
 REGULI = FOLDER / "invatat.md"
+SEMN_POZA = re.compile(r"^\s*\[POZA\]\s*(\S+?)(?:\s*\|\s*(.*?))?\s*$", re.M)
 SEMN_REGULA = re.compile(r"^\s*\[REGULA\]\s*(.+?)\s*$", re.M)
 conversatii_noi = set()
 reguli_propuse = {}      # id scurt -> (tema, text), până apeși un buton
@@ -475,67 +852,6 @@ def scrie_reguli(reguli):
     text = ("# Reguli învățate de la Eduard\n\n"
             "Le scrie botul când apeși „Salvează regula”. Le poți șterge cu /sterge sau direct din fișier.\n\n")
     REGULI.write_text(text + "".join(f"- {r}\n" for r in reguli), encoding="utf-8")
-
-
-# NOU: regulile sunt comune: se urcă pe GitHub când le salvezi și se descarcă la pornirea botului
-URL_REGULI = os.getenv("URL_REGULI", "https://raw.githubusercontent.com/eddbdea/LP-Builder-Agent/main/invatat.md")
-STERSE = FOLDER / "reguli-sterse.txt"     # regulile șterse, ca să nu revină și să dispară la toți
-
-
-def reguli_sterse():
-    return set(STERSE.read_text(encoding="utf-8").splitlines()) if STERSE.exists() else set()
-
-
-async def sincronizeaza_reguli(_app=None):
-    try:
-        async with httpx.AsyncClient(timeout=20) as http:
-            r = await http.get(URL_REGULI)
-        if r.status_code != 200:
-            log.info("Reguli comune: nu le-am găsit pe GitHub (%s).", r.status_code)
-            return
-        de_pe_github = [l[2:].strip() for l in r.text.splitlines() if l.startswith("- ")]
-        async with httpx.AsyncClient(timeout=20) as http:            # și regulile șterse de Eduard
-            rs = await http.get(URL_REGULI.replace("invatat.md", "reguli-sterse.txt"))
-        sterse_github = set(rs.text.splitlines()) if rs.status_code == 200 else set()
-        if sterse_github - reguli_sterse():
-            with STERSE.open("a", encoding="utf-8") as f:
-                f.writelines(x + "\n" for x in sorted(sterse_github - reguli_sterse()) if x.strip())
-        locale, sterse = citeste_reguli(), reguli_sterse()
-        pastrate = [x for x in locale if x not in sterse]
-        noi = [x for x in de_pe_github if x not in pastrate and x not in sterse]
-        if noi or len(pastrate) != len(locale):
-            scrie_reguli(pastrate + noi)
-        log.info("Reguli comune: %s noi de pe GitHub, %s scoase.", len(noi), len(locale) - len(pastrate))
-    except Exception as e:
-        log.warning("Reguli comune: n-am putut verifica GitHub (%s).", e)
-
-
-def publica_reguli(mesaj):
-    """Urcă invatat.md pe GitHub. None = nu e proiect git, True = urcat, False = n-a mers."""
-    if not (FOLDER / ".git").exists():
-        return None
-    mediu = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}      # să nu rămână blocat cerând parola
-    try:
-        fisiere = [f for f in ("invatat.md", "reguli-sterse.txt") if (FOLDER / f).exists()]
-        for comanda in (["git", "add", *fisiere],
-                        ["git", "commit", "-m", mesaj, "--", *fisiere],
-                        ["git", "push"]):
-            r = subprocess.run(comanda, cwd=FOLDER, env=mediu, capture_output=True, text=True, timeout=60)
-            if r.returncode != 0 and "nothing to commit" not in (r.stdout + r.stderr):
-                log.warning("Reguli: %s a eșuat: %s", " ".join(comanda), (r.stderr or r.stdout).strip()[:300])
-                return False
-        return True
-    except Exception as e:
-        log.warning("Reguli: n-am putut urca pe GitHub (%s)", e)
-        return False
-
-
-def text_publicare(rezultat):
-    if rezultat is True:
-        return "\n☁️ Am urcat-o pe GitHub, o primesc toți cei care folosesc botul."
-    if rezultat is False:
-        return "\n⚠️ N-am putut-o urca pe GitHub (detalii în terminal). Rămâne salvată la tine."
-    return ""
 
 
 def text_reguli():
@@ -586,6 +902,8 @@ def descrie_pasul(bucata):
         return f"📄 Citesc: {adresa}"
     if nume in ("Agent", "Task"):
         return "✍️ Copywriter-ul scrie…"
+    if nume == UNEALTA_GPT:
+        return f"🎨 Fac poza pe șablonul „{date.get('sablon', '')}” (durează 1–2 minute)…"
     if nume == "Read":
         return "👀 Mă uit la poză…"
     if nume.endswith("creeaza_pagina"):
@@ -877,6 +1195,16 @@ async def proceseaza(update: Update, text, poze=None):
     raspuns = raspuns.replace(SEMN_APROBARE, "").strip()
     propuneri = [] if eroare_aparuta else SEMN_REGULA.findall(raspuns)   # NOU: reguli de învățat
     raspuns = SEMN_REGULA.sub("", raspuns).strip()
+    poze_noi = SEMN_POZA.findall(raspuns)                                 # NOU: pozele făcute cu GPT
+    raspuns = SEMN_POZA.sub("", raspuns).strip()
+    for cale, titlu_poza in poze_noi:
+        cale = Path(cale).resolve()
+        if GENERATE.resolve() in cale.parents and cale.is_file():
+            try:
+                with cale.open("rb") as f:
+                    await update.effective_message.reply_photo(f, caption=titlu_poza.strip() or None)
+            except Exception:
+                log.exception("Nu am putut trimite poza %s", cale)
     await trimite_frumos(update, raspuns, butoane=cere_aprobare and not eroare_aparuta)
     for propunere in propuneri:
         await propune_regula(update, propunere)
@@ -923,9 +1251,8 @@ async def buton_apasat(update: Update, context: ContextTypes.DEFAULT_TYPE):
             reguli.append(f"[{tema}] {regula} ({datetime.now():%d.%m.%Y})")
             scrie_reguli(reguli)
             log.info("regulă salvată: [%s] %s", tema, regula)
-            await apasare.edit_message_text(f"✅ Am salvat regula ({tema}):\n{regula}\n☁️ O urc pe GitHub…")
-            urcat = await asyncio.to_thread(publica_reguli, f"Regulă nouă ({tema}): {regula[:60]}")
-            await apasare.edit_message_text(f"✅ Am salvat regula ({tema}):\n{regula}" + text_publicare(urcat))
+            await apasare.edit_message_text(f"✅ Am salvat regula ({tema}):\n{regula}\n"
+                                            "O folosesc de la următoarea conversație (/nou).")
         else:
             await apasare.edit_message_text(f"Nu am salvat:\n{regula}")
         return
@@ -1033,6 +1360,11 @@ async def primeste_poza(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     pentru_shopify = cale if extensie in FORMATE_SHOPIFY else vizualizare
 
+    # NOU: poză trimisă cu descrierea „/sablon Nume: ce e șablonul” -> o salvăm ca șablon
+    if mesaj.caption and re.match(r"^\s*/?[sș]ablon\b", mesaj.caption, re.I):
+        await salveaza_sablon(update, pentru_shopify, mesaj.caption)
+        return
+
     # una sau mai multe poze trimise împreună → un singur mesaj către Claude
     cheie = (mesaj.chat_id, mesaj.media_group_id or mesaj.message_id)
     album = albume.get(cheie)
@@ -1046,6 +1378,74 @@ async def primeste_poza(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # 15. Comenzi
+# NOU: șabloanele de poze
+async def salveaza_sablon(update: Update, cale, text):
+    rest = re.sub(r"^\s*/?[sș]ablon\b\s*", "", text, flags=re.I)
+    nume, _, descriere = rest.partition(":")
+    nume = nume.strip() or f"Șablon {len(lista_sabloane()) + 1}"
+    dosar = SABLOANE / nume_simplu(nume)
+    if dosar.exists():
+        shutil.rmtree(dosar)                     # același nume = îl înlocuim
+    dosar.mkdir(parents=True)
+    shutil.copy(cale, dosar / f"model{Path(cale).suffix.lower()}")
+    forma = format_poza(dosar / f"model{Path(cale).suffix.lower()}")
+    (dosar / "sablon.md").write_text(f"# {nume}\nFormat: {forma}\n\n{descriere.strip()}\n", encoding="utf-8")
+    toate = ", ".join(x["nume"] for x in lista_sabloane())
+    await update.effective_message.reply_text(f"✅ Am salvat șablonul „{nume}” ({forma}).\nȘabloanele tale: {toate}")
+
+
+async def sabloane(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_chat.id not in ALLOWED_IDS:
+        return
+    lista = lista_sabloane()
+    if not lista:
+        await update.effective_message.reply_text(
+            "Nu ai încă șabloane.\nTrimite-mi designul ca poză, cu descrierea:\n"
+            "/sablon Nume: ce e șablonul (unde stă produsul, ce texte are, pentru ce e)")
+        return
+    for x in lista:
+        with x["model"].open("rb") as f:
+            await update.effective_message.reply_photo(f, caption=f"{x['nume']}  (/sterge_sablon {x['slug']})")
+
+
+async def sterge_sablon(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_chat.id not in ALLOWED_IDS:
+        return
+    slug = " ".join(context.args).strip()
+    dosar = SABLOANE / nume_simplu(slug) if slug else None
+    if not dosar or not dosar.is_dir():
+        await update.effective_message.reply_text("Scrie /sterge_sablon și numele din /sabloane.")
+        return
+    shutil.rmtree(dosar)
+    await update.effective_message.reply_text(f"🗑 Am șters șablonul {slug}.")
+
+
+asteapta_poze = set()
+
+
+async def poze(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_chat.id not in ALLOWED_IDS:
+        return
+    lista = lista_sabloane()
+    if not lista:
+        await sabloane(update, context)
+        return
+    if POZE_PRIN == "chatgpt" and not CODEX:
+        await update.effective_message.reply_text(
+            "Pentru poze pe contul ChatGPT trebuie instalat Codex: rulează din nou instalarea "
+            "(sau: npm install -g @openai/codex, apoi codex login) și repornește botul.")
+        return
+    if POZE_PRIN == "api" and not OPENAI_KEY:
+        await update.effective_message.reply_text("Lipsește cheia OpenAI. Rulează configureaza.py, pune cheia și repornește botul.")
+        return
+    asteapta_poze.add(update.effective_chat.id)
+    asteapta_reclame.discard(update.effective_chat.id)
+    await update.effective_message.reply_text(
+        "🎨 Trimite-mi linkul sau numele produsului.\n\n"
+        f"Fac câte o poză pe fiecare șablon: {', '.join(x['nume'] for x in lista)}.\n"
+        "Ți le arăt aici, iar după ce le aprobi le urc în Shopify, în format WebP.")
+
+
 # NOU: /copy-ads — botul întreabă, iar răspunsul tău merge la Claude cu skill-ul de reclame
 INTREBARE_RECLAME = ("Salutare! Trimite-mi pagina produsului căruia vrei să-i facem texte pentru reclame.\n\n"
                      "Dorești să căutăm unghiuri noi, să facem pe un unghi prestabilit de tine "
@@ -1057,6 +1457,10 @@ asteapta_reclame = set()   # chat-urile care tocmai au dat /copy-ads
 
 
 def cu_mod_reclame(chat_id, text):
+    if chat_id in asteapta_poze:                       # NOU: răspunsul după /poze
+        asteapta_poze.discard(chat_id)
+        return ("[/poze] Eduard vrea poze cu GPT după șabloanele lui. Folosește skill-ul poze-sabloane "
+                f"și urmează-l întocmai.\nRăspunsul lui (produsul): {text}")
     if chat_id not in asteapta_reclame:
         return text
     asteapta_reclame.discard(chat_id)
@@ -1071,6 +1475,7 @@ async def copy_ads(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.id not in ALLOWED_IDS:
         return
     asteapta_reclame.add(update.effective_chat.id)
+    asteapta_poze.discard(update.effective_chat.id)
     await update.effective_message.reply_text(INTREBARE_RECLAME)
 
 
@@ -1105,11 +1510,7 @@ async def sterge(update: Update, context: ContextTypes.DEFAULT_TYPE):      # NOU
         await update.effective_message.reply_text("Scrie /sterge și numărul regulii din /reguli (ex. /sterge 2).")
         return
     scrie_reguli(lista)
-    with STERSE.open("a", encoding="utf-8") as f:         # nu o mai aducem înapoi de pe GitHub
-        f.write(scoasa + "\n")
-    urcat = await asyncio.to_thread(publica_reguli, f"Regulă ștearsă: {scoasa[:60]}")
-    await update.effective_message.reply_text(f"🗑 Am șters: {scoasa}\nSe aplică de la următoarea conversație (/nou)."
-                                              + text_publicare(urcat).replace("o primesc toți", "se șterge pentru toți"))
+    await update.effective_message.reply_text(f"🗑 Am șters: {scoasa}\nSe aplică de la următoarea conversație (/nou).")
 
 
 async def showusage(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1121,12 +1522,15 @@ async def showusage(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # 16. Pornim botul
-app = ApplicationBuilder().token(TOKEN).concurrent_updates(True).post_init(sincronizeaza_reguli).build()   # NOU: reguli comune la pornire
+app = ApplicationBuilder().token(TOKEN).concurrent_updates(True).build()
 app.add_handler(CommandHandler("nou", nou))
 app.add_handler(CommandHandler("copy_ads", copy_ads))                                  # NOU
 app.add_handler(MessageHandler(filters.Regex(r"^/copy[-_]?ads\b"), copy_ads))          # NOU: și /copy-ads
 app.add_handler(CommandHandler("showusage", showusage))
 app.add_handler(CommandHandler("reguli", reguli))     # NOU
+app.add_handler(CommandHandler("poze", poze))                     # NOU
+app.add_handler(CommandHandler("sabloane", sabloane))             # NOU
+app.add_handler(CommandHandler("sterge_sablon", sterge_sablon))   # NOU
 app.add_handler(CommandHandler("sterge", sterge))     # NOU
 app.add_handler(CallbackQueryHandler(buton_apasat))
 app.add_handler(MessageHandler(filters.PHOTO | filters.Document.ALL, primeste_poza))   # NOU: orice fișier

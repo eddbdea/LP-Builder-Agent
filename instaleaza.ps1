@@ -26,6 +26,14 @@ $Aici = if ($PSScriptRoot) { $PSScriptRoot } else { "" }
 if ($Aici -and (Test-Path (Join-Path $Aici "bot.py"))) {
     $Dest = $Aici
     Ok "Folosesc folderul primit: $Dest"
+} elseif ((Test-Path (Join-Path $Dest ".git")) -and (Are "git")) {
+    git -C $Dest pull --ff-only
+    if ($LASTEXITCODE -ne 0) { Opreste "Nu am putut actualiza cu git pull (ai modificari locale?)." }
+    Ok "Am actualizat botul cu git pull: $Dest"
+} elseif (-not (Test-Path $Dest) -and (Are "git")) {
+    git clone "https://github.com/$Repo.git" $Dest
+    if ($LASTEXITCODE -ne 0) { Opreste "Nu am putut descarca botul cu git. Daca proiectul e privat, cere-i lui Eduard acces sau folderul (zip)." }
+    Ok "Botul e in $Dest (cu git, se actualizeaza cu git pull)"
 } else {
     $Tmp = Join-Path $env:TEMP ("onyx-" + [guid]::NewGuid())
     New-Item -ItemType Directory -Path $Tmp | Out-Null
@@ -59,6 +67,18 @@ Ok "Python e gata"
 Pas "3/6 Instalez pachetele botului"
 uv pip install --python .venv\Scripts\python.exe -r requirements.txt | Out-Null
 if ($LASTEXITCODE -ne 0) { Opreste "Nu am putut instala pachetele." }
+$vechi = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+# Pillow (pozele) nu merge pe Python prea nou: refacem mediul pe 3.13
+& .venv\Scripts\python.exe -c "import PIL" 2>$null
+if ($LASTEXITCODE -ne 0) {
+    Rename-Item .venv (".venv-vechi-" + (Get-Date -Format "yyyyMMddHHmmss"))
+    uv venv --python 3.13 .venv | Out-Null
+    uv pip install --python .venv\Scripts\python.exe -r requirements.txt | Out-Null
+}
+& .venv\Scripts\python.exe -c "import PIL" 2>$null
+$merge = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = $vechi
+if (-not $merge) { Opreste "Nu am putut instala Pillow (pentru poze)." }
 Ok "Pachetele sunt instalate"
 
 # 3. Claude Code: doar ca sa te loghezi o data cu abonamentul Claude
@@ -75,6 +95,33 @@ Pas "5/6 Configurez botul"
 $env:PYTHONIOENCODING = "utf-8"
 & .venv\Scripts\python.exe configureaza.py
 if ($LASTEXITCODE -ne 0) { Opreste "Configurarea nu s-a terminat. Ruleaza din nou instalarea cand ai cheile." }
+
+# 4b. Codex: pozele pe abonamentul ChatGPT (doar daca ai ales asta)
+if ((Test-Path ".env") -and (Select-String -Path ".env" -Pattern "^POZE_PRIN=chatgpt" -Quiet)) {
+    Pas "Pozele pe contul ChatGPT (Codex)"
+    if (-not (Are "codex")) {
+        if (-not (Are "npm") -and (Are "winget")) {
+            winget install -e --id OpenJS.NodeJS.LTS --accept-source-agreements --accept-package-agreements | Out-Null
+            $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+        }
+        if (Are "npm") { npm install -g @openai/codex | Out-Null }
+    }
+    if (Are "codex") {
+        $vechi = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+        $stare = (codex login status 2>&1 | Out-String)
+        if ($stare -match "(?i)chatgpt") { Ok "Codex e logat in contul ChatGPT" }
+        else {
+            Write-Host "  Se deschide browserul: logheaza-te cu contul ChatGPT (Plus sau Pro)."
+            codex login
+            $stare = (codex login status 2>&1 | Out-String)
+            if ($stare -match "(?i)chatgpt") { Ok "Codex e logat in contul ChatGPT" }
+            else { Write-Host "  [!] Nu pare logat. Mai tarziu, in PowerShell: codex login" -ForegroundColor Yellow }
+        }
+        $ErrorActionPreference = $vechi
+    } else {
+        Write-Host "  [!] N-am putut instala Codex. Instaleaza Node.js de pe https://nodejs.org (LTS) si ruleaza din nou instalarea." -ForegroundColor Yellow
+    }
+}
 
 # 5. Logarea in Claude
 Pas "6/6 Te loghezi in Claude"
@@ -101,6 +148,10 @@ $Lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $Desktop 
 $Lnk.TargetPath = Join-Path $Dest "porneste.bat"
 $Lnk.WorkingDirectory = $Dest
 $Lnk.Save()
+$Lnk2 = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $Desktop "Actualizeaza Onyx.lnk"))
+$Lnk2.TargetPath = Join-Path $Dest "actualizeaza.bat"
+$Lnk2.WorkingDirectory = $Dest
+$Lnk2.Save()
 
 Write-Host ""
 Write-Host "Gata! Botul e instalat." -ForegroundColor Green

@@ -37,6 +37,8 @@ Toate cheile stau într-un singur fișier, `.env`, în folderul proiectului. Îl
 | `SHOPIFY_CLIENT_ID` | ID-ul aplicației Shopify | Shopify Dev Dashboard, pasul 1.4 |
 | `SHOPIFY_CLIENT_SECRET` | Parola aplicației Shopify | Shopify Dev Dashboard, pasul 1.4 |
 | `SHOPIFY_API_VERSION` | Versiunea API Shopify | Lași `2026-10` |
+| `OPENAI_API_KEY` | Cheia OpenAI pentru `/poze` (opțional) | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) → Create new secret key; contul trebuie să aibă bani |
+| `OPENAI_IMAGE_MODEL`, `OPENAI_IMAGE_QUALITY` | Modelul și calitatea pozelor | Opțional, lași cum sunt |
 | `MODEL_RESEARCH`, `EFFORT_RESEARCH`, `MODEL_COPY`, `EFFORT_COPY` | Ce model Claude folosește botul | Opțional, lași cum sunt |
 
 Nu ai nevoie de cheie API Anthropic: botul folosește abonamentul tău Claude, după ce te loghezi o dată cu comanda `claude` (pasul de instalare).
@@ -245,7 +247,8 @@ Scrie-i botului din contul al cărui ID l-ai pus în `.env`.
 | ✏️ **Modific** | Îi scrii ce să schimbe în copy |
 | Poze (una sau un album) | Le vede și le poate urca în Shopify |
 | `/copy-ads` | Te întreabă de pagina produsului și dacă vrei unghiuri noi, un unghi dat de tine sau variații ale unui unghi câștigător, apoi scrie textele cu taguri pentru ElevenLabs |
-| 💾 **Salvează regula** | Când îl corectezi, îți propune o regulă; dacă o salvezi, o ține minte în toate conversațiile următoare |
+| 💾 **Salvează regula** | Când îl corectezi, îți propune o regulă; dacă o salvezi, o ține minte în toate conversațiile următoare (doar pe calculatorul tău) |
+| ✅ **Aprob** (la pozele paginii noi) | Pune Înainte–după ca primă poză a produsului și Comparație + Cum se folosește în ultimele 2 rânduri de headline |
 | `/reguli` | Lista regulilor învățate |
 | `/sterge 2` | Șterge regula cu numărul 2 din `/reguli` |
 | `/nou` | Începe o conversație nouă (uită ce ați vorbit, dar păstrează regulile învățate) |
@@ -263,22 +266,24 @@ LP-Builder-Agent/
 ├── CLAUDE.md              # instrucțiunile agentului (cum face research, copy, pagini)
 ├── .claude/skills/        # skill-uri pe care agentul le folosește singur
 │   ├── frontend-design/   # design de pagini
-│   └── reclame-video/     # texte de reclamă + exemple câștigătoare
+│   ├── reclame-video/     # texte de reclamă + exemple câștigătoare
+│   └── poze-sabloane/     # poze cu GPT pe șabloane
 ├── instaleaza.sh          # instalare automată pe macOS
 ├── instaleaza.ps1         # instalare automată pe Windows
 ├── instaleaza.bat         # dublu-click pentru instaleaza.ps1 (Windows)
 ├── configureaza.py        # asistentul care completează .env și verifică cheile
+├── actualizeaza.sh/.bat/.ps1  # aduce ultima versiune de pe GitHub
+├── sabloane/              # șabloanele tale de poze pentru /poze
 ├── porneste.sh            # pornire pe macOS (ține Mac-ul treaz)
 ├── porneste.bat           # pornire pe Windows (dublu-click)
 ├── porneste.ps1           # ce rulează porneste.bat: ține Windows treaz cât merge botul
 ├── requirements.txt       # pachetele Python
 ├── .env.example           # model pentru .env
-├── invatat.md             # regulile învățate din corecturi (comune, pe GitHub)
-├── reguli-sterse.txt      # regulile șterse, ca să dispară la toți
+├── invatat.md             # regulile învățate din corecturi (doar pe calculatorul tău)
 └── uploads/               # pozele primite pe Telegram (nu se urcă pe GitHub)
 ```
 
-`.env`, `.venv/` și `uploads/` sunt în `.gitignore` și nu ajung niciodată pe GitHub.
+`.env`, `.venv/`, `uploads/` și `invatat.md` sunt în `.gitignore` și nu ajung niciodată pe GitHub.
 
 ---
 

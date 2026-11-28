@@ -23,6 +23,13 @@ AICI="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
 if [ -n "$AICI" ] && [ -f "$AICI/bot.py" ]; then
     DEST="$AICI"
     ok "Folosesc folderul primit: $DEST"
+elif [ -d "$DEST/.git" ] && command -v git >/dev/null 2>&1; then
+    git -C "$DEST" pull --ff-only || stop "Nu am putut actualiza cu git pull (ai modificări locale?)."
+    ok "Am actualizat botul cu git pull: $DEST"
+elif [ ! -e "$DEST" ] && command -v git >/dev/null 2>&1 && git --version >/dev/null 2>&1; then
+    git clone "https://github.com/$REPO.git" "$DEST" || stop "Nu am putut descărca botul cu git.
+   Dacă proiectul e privat, cere-i lui Eduard acces sau folderul (zip)."
+    ok "Botul e în $DEST (cu git, se actualizează cu git pull)"
 else
     TMP="$(mktemp -d)"
     curl -fsSL "$ZIP" -o "$TMP/bot.zip" || stop "Nu am putut descărca botul de pe GitHub.
@@ -53,6 +60,13 @@ ok "Python e gata"
 
 pas "3/6 Instalez pachetele botului"
 uv pip install --python .venv/bin/python -r requirements.txt >/dev/null
+# Pillow (pozele) nu merge pe Python prea nou: refacem mediul pe 3.13
+if ! .venv/bin/python -c "import PIL" >/dev/null 2>&1; then
+    mv .venv ".venv-vechi-$(date +%s)"
+    uv venv --python 3.13 .venv >/dev/null
+    uv pip install --python .venv/bin/python -r requirements.txt >/dev/null
+fi
+.venv/bin/python -c "import PIL" >/dev/null 2>&1 || stop "Nu am putut instala Pillow (pentru poze)."
 ok "Pachetele sunt instalate"
 
 # 3. Claude Code: doar ca să te loghezi o dată cu abonamentul Claude
@@ -67,6 +81,29 @@ ok "Claude e instalat"
 # 4. Asistentul: tokenuri, ID, Shopify → .env
 pas "5/6 Configurez botul"
 .venv/bin/python configureaza.py < /dev/tty || stop "Configurarea nu s-a terminat. Rulează din nou instalarea când ai cheile."
+
+# 4b. Codex: pozele pe abonamentul ChatGPT (doar dacă ai ales asta)
+if grep -q '^POZE_PRIN=chatgpt' .env 2>/dev/null; then
+    pas "Pozele pe contul ChatGPT (Codex)"
+    if ! command -v codex >/dev/null 2>&1; then
+        if command -v brew >/dev/null 2>&1; then brew install codex >/dev/null
+        elif command -v npm >/dev/null 2>&1; then npm install -g @openai/codex >/dev/null
+        fi
+    fi
+    if command -v codex >/dev/null 2>&1; then
+        if codex login status 2>/dev/null | grep -qi "chatgpt"; then
+            ok "Codex e logat în contul ChatGPT"
+        else
+            echo "  Se deschide browserul: loghează-te cu contul ChatGPT (Plus sau Pro)."
+            codex login < /dev/tty || true
+            codex login status 2>/dev/null | grep -qi "chatgpt" && ok "Codex e logat în contul ChatGPT" \
+                || echo "  ⚠️  Nu pare logat. Mai târziu, în Terminal: codex login"
+        fi
+    else
+        echo "  ⚠️  N-am putut instala Codex (lipsește Node.js)."
+        echo "     Instalează Node.js de pe https://nodejs.org (butonul LTS), apoi rulează din nou instalarea."
+    fi
+fi
 
 # 5. Logarea în Claude
 pas "6/6 Te loghezi în Claude"
@@ -92,6 +129,12 @@ cat > "$SCURT" <<EOF
 cd "$DEST" && ./porneste.sh
 EOF
 chmod +x "$SCURT"
+chmod +x actualizeaza.sh 2>/dev/null || true
+cat > "$HOME/Desktop/Actualizează Onyx.command" <<EOF
+#!/bin/bash
+cd "$DEST" && ./actualizeaza.sh
+EOF
+chmod +x "$HOME/Desktop/Actualizează Onyx.command"
 
 echo ""
 echo "🎉 Gata! Botul e instalat."

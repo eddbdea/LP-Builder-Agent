@@ -63,7 +63,8 @@ def citeste_env():
 
 def scrie_env(valori):
     ordine = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_ALLOWED_CHAT_ID", "SHOPIFY_STORE", "SHOPIFY_CLIENT_ID",
-              "SHOPIFY_CLIENT_SECRET", "SHOPIFY_API_VERSION", "MODEL_RESEARCH", "EFFORT_RESEARCH",
+              "SHOPIFY_CLIENT_SECRET", "SHOPIFY_API_VERSION", "POZE_PRIN", "OPENAI_API_KEY", "OPENAI_IMAGE_MODEL",
+              "OPENAI_IMAGE_QUALITY", "MODEL_RESEARCH", "EFFORT_RESEARCH",
               "MODEL_COPY", "EFFORT_COPY"]
     chei = ordine + [k for k in valori if k not in ordine]
     text = "# Cheile botului Onyx. Nu trimite fișierul ăsta nimănui și nu-l urca pe GitHub.\n"
@@ -79,7 +80,7 @@ def telegram(token, metoda, **parametri):
 
 
 def pas_token(valori):
-    titlu("Pasul 1 din 3: botul de Telegram")
+    titlu("Pasul 1 din 4: botul de Telegram")
     print("""
   1. În Telegram caută @BotFather și apasă Start.
   2. Scrie /newbot, apoi un nume (ex. Onyx) și un username care se termină în „bot”.
@@ -101,7 +102,7 @@ def pas_token(valori):
 
 
 def pas_id(valori, bot):
-    titlu("Pasul 2 din 3: cine are voie să vorbească cu botul")
+    titlu("Pasul 2 din 4: cine are voie să vorbească cu botul")
     vechi = valori.get("TELEGRAM_ALLOWED_CHAT_ID", "")
     if vechi:
         print(f"\n  ID-uri salvate: {vechi}")
@@ -160,7 +161,7 @@ def curata_magazin(text):
 
 
 def pas_shopify(valori):
-    titlu("Pasul 3 din 3: magazinul Shopify")
+    titlu("Pasul 3 din 4: magazinul Shopify")
     print(f"""
   Ai nevoie de o aplicație creată pe https://dev.shopify.com/dashboard și instalată pe magazin.
   Pașii exacți, cu poze: {GHID}
@@ -207,6 +208,51 @@ def pas_shopify(valori):
             return
 
 
+# ---------- OpenAI (pentru /poze) ----------
+
+def pas_openai(valori):
+    titlu("Pasul 4 din 4: pozele cu GPT pentru /poze (opțional)")
+    print("""
+  Botul poate face poze de produs cu GPT pe șabloanele tale. Alege cum plătești:
+  1. Cu abonamentul ChatGPT (Plus sau Pro), prin Codex. Fără cheie API; se scade din limitele contului.
+  2. Cu cheie API OpenAI, plătită separat, după câte poze faci.
+  3. Nu vreau poze acum.""")
+    vechi = valori.get("POZE_PRIN", "")
+    implicit = {"chatgpt": "1", "api": "2"}.get(vechi, "1")
+    alegere = input(f"\n👉 Scrie 1, 2 sau 3 (Enter = {implicit}): ").strip() or implicit
+    if alegere == "1":
+        valori["POZE_PRIN"] = "chatgpt"
+        ok("Pozele se fac pe contul ChatGPT. La final te loghezi în Codex cu contul ChatGPT.")
+        return
+    if alegere != "2":
+        print("  Am sărit peste. /poze nu va merge până nu alegi o variantă.")
+        return
+    valori["POZE_PRIN"] = "api"
+    print("""
+  1. Intră pe https://platform.openai.com/api-keys și apasă „Create new secret key”.
+  2. Pune bani în cont: https://platform.openai.com/settings/organization/billing
+  3. Pentru modelele de imagini, OpenAI poate cere verificarea organizației (Settings → General).""")
+    vechi = valori.get("OPENAI_API_KEY", "")
+    while True:
+        r = input(f"\n👉 Lipește cheia OpenAI (începe cu sk-){' (Enter = păstrez cheia salvată)' if vechi else ' sau Enter ca să sari'}:\n   ").strip()
+        cheie = r or vechi
+        if not cheie:
+            print("  Am sărit peste. /poze nu va merge până nu pui cheia.")
+            return
+        try:
+            v = httpx.get("https://api.openai.com/v1/models", headers={"Authorization": f"Bearer {cheie}"}, timeout=30)
+        except Exception as e:
+            eroare(f"Nu m-am putut conecta la OpenAI ({e}).")
+            continue
+        if v.status_code == 200:
+            ok("Cheia OpenAI merge.")
+            valori["OPENAI_API_KEY"] = cheie
+            return
+        eroare(f"OpenAI a refuzat cheia (cod {v.status_code}). Copiaz-o din nou, întreagă.")
+        if r == "":
+            return
+
+
 def main():
     print("\n🤖 Configurarea botului Onyx. Durează cam 5 minute.")
     valori = citeste_env()
@@ -217,6 +263,8 @@ def main():
     pas_id(valori, bot)
     scrie_env(valori)
     pas_shopify(valori)
+    scrie_env(valori)
+    pas_openai(valori)
     scrie_env(valori)
     titlu("Gata! Am salvat totul în fișierul .env")
     print(f"  Botul tău: https://t.me/{bot}\n")
