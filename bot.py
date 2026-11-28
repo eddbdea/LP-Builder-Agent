@@ -67,7 +67,9 @@ SABLOANE = FOLDER / "sabloane"
 SABLOANE.mkdir(exist_ok=True)
 GENERATE = POZE / "generate"
 GENERATE.mkdir(exist_ok=True)
-MARIMI = {"patrat": "1024x1024", "vertical": "1024x1536", "orizontal": "1536x1024"}
+MARIMI = {"patrat": "1024x1024", "vertical": "1024x1536", "orizontal": "1536x1024"}          # cu cheie API
+MARIMI_CHATGPT = {"patrat": "2048x2048", "vertical": "1536x2048", "orizontal": "2048x1536"}  # prin Codex (gpt-image-2)
+WEBP_CALITATE = int(os.getenv("WEBP_CALITATE", "92"))
 
 MODEL_RESEARCH = os.getenv("MODEL_RESEARCH", "sonnet")
 EFFORT_RESEARCH = os.getenv("EFFORT_RESEARCH", "medium")
@@ -542,7 +544,8 @@ async def poza_prin_chatgpt(sablon, produs, prompt, marime, png):
             f"Input images: Image 1 = {model.name} (the design template); "
             + "; ".join(f"Image {i + 2} = {f.name} (the real product)" for i, f in enumerate(intrari[1:]))
             + ".\n\n" + prompt
-            + (f"\n\nOutput size: {latime}x{inaltime} pixels." if latime else "")
+            + (f"\n\nOutput size: {latime}x{inaltime} pixels, highest quality, sharp details, "
+               "crisp readable text." if latime else "")
             + "\n\nSave the final image as ./rezultat.png in the current folder. Do nothing else."
         )
         # pozele toate după un singur -i (separate prin virgulă); cererea o trimitem pe stdin,
@@ -617,7 +620,8 @@ async def genereaza_poza(args):
         "Photorealistic, sharp, e-commerce quality.\n\n"
         f"Template notes from the designer:\n{sablon['info']}\n\nInstructions for this image:\n{args['instructiuni']}"
     )
-    marime = MARIMI.get(format_poza(sablon["model"]), "auto")
+    forma = format_poza(sablon["model"])
+    marime = (MARIMI_CHATGPT if POZE_PRIN == "chatgpt" else MARIMI).get(forma, "auto")
     nume = f"{datetime.now():%Y%m%d-%H%M%S}-{sablon['slug']}"
     png = GENERATE / f"{nume}.png"
     if POZE_PRIN == "chatgpt":
@@ -633,8 +637,10 @@ async def genereaza_poza(args):
         try:
             from PIL import Image
             with Image.open(png) as img:
-                img = img.convert("RGB").resize((int(finala.group(1)), int(finala.group(2))), Image.LANCZOS)
-                img.save(png, "PNG")
+                tinta = (int(finala.group(1)), int(finala.group(2)))
+                if img.width > tinta[0] or img.height > tinta[1]:      # doar micșorăm, nu mărim
+                    img = img.convert("RGB").resize(tinta, Image.LANCZOS)
+                    img.save(png, "PNG")
         except Exception as e:
             log.warning("N-am putut micșora poza: %s", e)
 
@@ -642,7 +648,7 @@ async def genereaza_poza(args):
     try:
         from PIL import Image
         with Image.open(png) as img:
-            img.save(webp, "WEBP", quality=85, method=6)
+            img.save(webp, "WEBP", quality=WEBP_CALITATE, method=6)
     except Exception as e:
         webp = None
         log.warning("N-am putut face WebP: %s", e)

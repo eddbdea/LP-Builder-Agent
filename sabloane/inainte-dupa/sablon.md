@@ -1,6 +1,6 @@
 # Înainte–după
 Format: pătrat
-Mărime finală: 500x500
+Mărime finală: 2048x2048
 
 Poză de produs pătrată, împărțită vertical în două jumătăți egale, cu o linie albă subțire la mijloc.
 

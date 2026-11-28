@@ -1,6 +1,6 @@
 # Cum se folosește
 Format: pătrat
-Mărime finală: 500x500
+Mărime finală: 2048x2048
 
 Poză pătrată cu pașii de folosire, pe fundal alb, cu titlul „CUM SE FOLOSEȘTE” sus (subliniat cu o linie roșie #C8102E).
 Sub titlu, pașii unul sub altul, fiecare într-un rând cu colțuri rotunjite, pe fond gri-albăstrui #EEF3FA: în stânga cercul roșu #C8102E cu numărul alb, legat de următorul printr-o linie punctată; apoi chenarul cu fotografia pasului; apoi instrucțiunea.

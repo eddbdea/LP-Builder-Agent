@@ -1,6 +1,6 @@
 # Comparație: produsul nostru vs alte produse
 Format: pătrat
-Mărime finală: 500x500
+Mărime finală: 2048x2048
 
 Poză comparativă pătrată, cu două coloane egale.
 
