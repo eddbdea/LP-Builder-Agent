@@ -34,7 +34,13 @@ if ($Aici -and (Test-Path (Join-Path $Aici "bot.py"))) {
     Expand-Archive "$Tmp\bot.zip" -DestinationPath $Tmp -Force
     $Sursa = Get-ChildItem $Tmp -Directory | Where-Object { $_.Name -like "*-main" } | Select-Object -First 1
     New-Item -ItemType Directory -Path $Dest -Force | Out-Null
+    $Pastrez = @{}
+    foreach ($f in "invatat.md", "reguli-sterse.txt") {      # regulile tale raman, cele noi vin la pornire
+        $c = Join-Path $Dest $f
+        if (Test-Path $c) { $Pastrez[$f] = Get-Content $c -Raw -Encoding UTF8 }
+    }
     Copy-Item "$($Sursa.FullName)\*" $Dest -Recurse -Force    # .env, .venv si uploads existente raman
+    foreach ($f in $Pastrez.Keys) { [IO.File]::WriteAllText((Join-Path $Dest $f), $Pastrez[$f], (New-Object Text.UTF8Encoding $false)) }
     Remove-Item $Tmp -Recurse -Force
     Ok "Botul e in $Dest"
 }
@@ -100,7 +106,7 @@ Write-Host ""
 Write-Host "Gata! Botul e instalat." -ForegroundColor Green
 Write-Host "  Ca sa-l pornesti: dublu-click pe 'Porneste Onyx' de pe Desktop."
 Write-Host "  Lasi fereastra deschisa cat vrei sa mearga botul; il opresti cu Ctrl + C."
-Write-Host "  Ca sa nu adoarma calculatorul: Setari -> Sistem -> Alimentare -> Repaus: Niciodata."
+Write-Host "  Cat merge botul, calculatorul nu adoarme (nici cu capacul inchis); la oprire revine normal."
 Write-Host ""
 $R = Read-Host "Il pornesc acum? (Enter = da, n = nu)"
 if ($R -ne "n") { Start-Process (Join-Path $Dest "porneste.bat") -WorkingDirectory $Dest }

@@ -17,7 +17,7 @@ except Exception:
 
 FOLDER = Path(__file__).parent
 ENV = FOLDER / ".env"
-GHID = "https://github.com/eddbdea/LP-Builder-Agent#1-ce-pui-în-env-și-de-unde-iei-fiecare-valoare"
+GHID = "https://github.com/eddbdea/LP-Builder-Agent/blob/main/GHID-DETALIAT.md"
 
 IMPLICITE = {
     "SHOPIFY_API_VERSION": "2026-10",

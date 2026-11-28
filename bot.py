@@ -4,6 +4,7 @@ import html
 import json
 import logging
 import re
+import subprocess
 import mimetypes
 import os
 import time
@@ -456,16 +457,103 @@ lacate = {}        # chat_id -> asyncio.Lock (un singur mesaj procesat odată)
 ultima_limita = {}
 
 
+# NOU: regulile învățate din corecturile lui Eduard (salvate cu butonul „Salvează regula”)
+REGULI = FOLDER / "invatat.md"
+SEMN_REGULA = re.compile(r"^\s*\[REGULA\]\s*(.+?)\s*$", re.M)
+conversatii_noi = set()
+reguli_propuse = {}      # id scurt -> (tema, text), până apeși un buton
+nr_propunere = 0
+
+
+def citeste_reguli():
+    if not REGULI.exists():
+        return []
+    return [l[2:].strip() for l in REGULI.read_text(encoding="utf-8").splitlines() if l.startswith("- ")]
+
+
+def scrie_reguli(reguli):
+    text = ("# Reguli învățate de la Eduard\n\n"
+            "Le scrie botul când apeși „Salvează regula”. Le poți șterge cu /sterge sau direct din fișier.\n\n")
+    REGULI.write_text(text + "".join(f"- {r}\n" for r in reguli), encoding="utf-8")
+
+
+# NOU: regulile sunt comune: se urcă pe GitHub când le salvezi și se descarcă la pornirea botului
+URL_REGULI = os.getenv("URL_REGULI", "https://raw.githubusercontent.com/eddbdea/LP-Builder-Agent/main/invatat.md")
+STERSE = FOLDER / "reguli-sterse.txt"     # regulile șterse, ca să nu revină și să dispară la toți
+
+
+def reguli_sterse():
+    return set(STERSE.read_text(encoding="utf-8").splitlines()) if STERSE.exists() else set()
+
+
+async def sincronizeaza_reguli(_app=None):
+    try:
+        async with httpx.AsyncClient(timeout=20) as http:
+            r = await http.get(URL_REGULI)
+        if r.status_code != 200:
+            log.info("Reguli comune: nu le-am găsit pe GitHub (%s).", r.status_code)
+            return
+        de_pe_github = [l[2:].strip() for l in r.text.splitlines() if l.startswith("- ")]
+        async with httpx.AsyncClient(timeout=20) as http:            # și regulile șterse de Eduard
+            rs = await http.get(URL_REGULI.replace("invatat.md", "reguli-sterse.txt"))
+        sterse_github = set(rs.text.splitlines()) if rs.status_code == 200 else set()
+        if sterse_github - reguli_sterse():
+            with STERSE.open("a", encoding="utf-8") as f:
+                f.writelines(x + "\n" for x in sorted(sterse_github - reguli_sterse()) if x.strip())
+        locale, sterse = citeste_reguli(), reguli_sterse()
+        pastrate = [x for x in locale if x not in sterse]
+        noi = [x for x in de_pe_github if x not in pastrate and x not in sterse]
+        if noi or len(pastrate) != len(locale):
+            scrie_reguli(pastrate + noi)
+        log.info("Reguli comune: %s noi de pe GitHub, %s scoase.", len(noi), len(locale) - len(pastrate))
+    except Exception as e:
+        log.warning("Reguli comune: n-am putut verifica GitHub (%s).", e)
+
+
+def publica_reguli(mesaj):
+    """Urcă invatat.md pe GitHub. None = nu e proiect git, True = urcat, False = n-a mers."""
+    if not (FOLDER / ".git").exists():
+        return None
+    mediu = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}      # să nu rămână blocat cerând parola
+    try:
+        fisiere = [f for f in ("invatat.md", "reguli-sterse.txt") if (FOLDER / f).exists()]
+        for comanda in (["git", "add", *fisiere],
+                        ["git", "commit", "-m", mesaj, "--", *fisiere],
+                        ["git", "push"]):
+            r = subprocess.run(comanda, cwd=FOLDER, env=mediu, capture_output=True, text=True, timeout=60)
+            if r.returncode != 0 and "nothing to commit" not in (r.stdout + r.stderr):
+                log.warning("Reguli: %s a eșuat: %s", " ".join(comanda), (r.stderr or r.stdout).strip()[:300])
+                return False
+        return True
+    except Exception as e:
+        log.warning("Reguli: n-am putut urca pe GitHub (%s)", e)
+        return False
+
+
+def text_publicare(rezultat):
+    if rezultat is True:
+        return "\n☁️ Am urcat-o pe GitHub, o primesc toți cei care folosesc botul."
+    if rezultat is False:
+        return "\n⚠️ N-am putut-o urca pe GitHub (detalii în terminal). Rămâne salvată la tine."
+    return ""
+
+
+def text_reguli():
+    return "\n".join(f"- {r}" for r in citeste_reguli())
+
+
 async def ia_conversatia(chat_id):
     if chat_id not in conversatii:
         client = ClaudeSDKClient(options=optiuni)
         await client.connect()
         conversatii[chat_id] = client
+        conversatii_noi.add(chat_id)     # NOU: la primul mesaj îi dăm regulile învățate
     return conversatii[chat_id]
 
 
 async def inchide_conversatia(chat_id):
     client = conversatii.pop(chat_id, None)
+    conversatii_noi.discard(chat_id)
     if client:
         await client.disconnect()
 
@@ -537,6 +625,12 @@ async def mesaj_cu_poze(text, poze):
 
 async def intreaba_claude(chat_id, text, progres, poze=None):
     client = await ia_conversatia(chat_id)
+    if chat_id in conversatii_noi:                      # NOU: conversație nouă -> îi amintim regulile
+        conversatii_noi.discard(chat_id)
+        reguli = text_reguli()
+        if reguli:
+            text = ("[Reguli învățate de la Eduard. Le respecți mereu și le dai și copywriter-ului "
+                    f"când sunt despre copy:]\n{reguli}\n\n[Mesajul lui Eduard:]\n{text}")
     text = text + "\n\n(Dacă folosești copywriter-ul, așteaptă-i rezultatul în acest răspuns; nu-l lăsa în fundal.)"
     if poze:
         await client.query(mesaj_cu_poze(text, poze))     # NOU: pozele merg direct la Claude
@@ -781,7 +875,29 @@ async def proceseaza(update: Update, text, poze=None):
     # NOU: dacă agentul cere aprobarea, punem butoanele „Aprob” și „Modific” sub mesaj
     cere_aprobare = SEMN_APROBARE in raspuns or "schimbăm ceva" in raspuns.lower()
     raspuns = raspuns.replace(SEMN_APROBARE, "").strip()
+    propuneri = [] if eroare_aparuta else SEMN_REGULA.findall(raspuns)   # NOU: reguli de învățat
+    raspuns = SEMN_REGULA.sub("", raspuns).strip()
     await trimite_frumos(update, raspuns, butoane=cere_aprobare and not eroare_aparuta)
+    for propunere in propuneri:
+        await propune_regula(update, propunere)
+
+
+# NOU: botul propune o regulă; o salvezi doar dacă apeși „Salvează”
+async def propune_regula(update: Update, propunere):
+    global nr_propunere
+    tema, _, regula = propunere.partition("|")
+    if not regula.strip():
+        tema, regula = "general", propunere
+    tema, regula = tema.strip().lower() or "general", regula.strip()
+    nr_propunere += 1
+    cheie = str(nr_propunere)
+    reguli_propuse[cheie] = (tema, regula)
+    butoane = InlineKeyboardMarkup([[
+        InlineKeyboardButton("💾 Salvează regula", callback_data=f"regula_da:{cheie}"),
+        InlineKeyboardButton("Nu", callback_data=f"regula_nu:{cheie}"),
+    ]])
+    await update.effective_message.reply_text(f"💡 Regulă nouă ({tema}):\n{regula}\n\nO țin minte și data viitoare?",
+                                              reply_markup=butoane)
 
 
 # 12b. NOU: cineva a apăsat „Aprob” sau „Modific”
@@ -795,6 +911,24 @@ async def buton_apasat(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await apasare.edit_message_reply_markup(reply_markup=None)   # scoatem butoanele, să nu fie apăsate de 2 ori
     except Exception:
         pass
+    if apasare.data.startswith("regula_"):            # NOU: „Salvează regula” / „Nu”
+        actiune, _, cheie = apasare.data.partition(":")
+        propunere = reguli_propuse.pop(cheie, None)
+        if not propunere:
+            await update.effective_message.reply_text("Propunerea asta a expirat (botul a fost repornit).")
+            return
+        tema, regula = propunere
+        if actiune == "regula_da":
+            reguli = citeste_reguli()
+            reguli.append(f"[{tema}] {regula} ({datetime.now():%d.%m.%Y})")
+            scrie_reguli(reguli)
+            log.info("regulă salvată: [%s] %s", tema, regula)
+            await apasare.edit_message_text(f"✅ Am salvat regula ({tema}):\n{regula}\n☁️ O urc pe GitHub…")
+            urcat = await asyncio.to_thread(publica_reguli, f"Regulă nouă ({tema}): {regula[:60]}")
+            await apasare.edit_message_text(f"✅ Am salvat regula ({tema}):\n{regula}" + text_publicare(urcat))
+        else:
+            await apasare.edit_message_text(f"Nu am salvat:\n{regula}")
+        return
     if apasare.data == "aprob":
         await update.effective_message.reply_text("✅ Aprobat. Merg mai departe…")
         await proceseaza(update, "Aprob. Mergi mai departe cu pasul următor.")
@@ -943,6 +1077,37 @@ async def nou(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text("Gata, conversație nouă. Trimite produsul sau ce vrei să modific.")
 
 
+async def reguli(update: Update, context: ContextTypes.DEFAULT_TYPE):     # NOU
+    if update.effective_chat.id not in ALLOWED_IDS:
+        return
+    lista = citeste_reguli()
+    if not lista:
+        await update.effective_message.reply_text("Încă n-am învățat nicio regulă. Când mă corectezi, îți propun una.")
+        return
+    text = "📚 Ce am învățat de la tine:\n\n" + "\n".join(f"{i}. {r}" for i, r in enumerate(lista, 1))
+    text += "\n\nCa să ștergi una, scrie /sterge și numărul ei (ex. /sterge 2)."
+    for parte in bucati(text):
+        await update.effective_message.reply_text(parte)
+
+
+async def sterge(update: Update, context: ContextTypes.DEFAULT_TYPE):      # NOU
+    if update.effective_chat.id not in ALLOWED_IDS:
+        return
+    lista = citeste_reguli()
+    try:
+        nr = int(context.args[0])
+        scoasa = lista.pop(nr - 1)
+    except (IndexError, ValueError):
+        await update.effective_message.reply_text("Scrie /sterge și numărul regulii din /reguli (ex. /sterge 2).")
+        return
+    scrie_reguli(lista)
+    with STERSE.open("a", encoding="utf-8") as f:         # nu o mai aducem înapoi de pe GitHub
+        f.write(scoasa + "\n")
+    urcat = await asyncio.to_thread(publica_reguli, f"Regulă ștearsă: {scoasa[:60]}")
+    await update.effective_message.reply_text(f"🗑 Am șters: {scoasa}\nSe aplică de la următoarea conversație (/nou)."
+                                              + text_publicare(urcat).replace("o primesc toți", "se șterge pentru toți"))
+
+
 async def showusage(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.id not in ALLOWED_IDS:
         return
@@ -952,11 +1117,13 @@ async def showusage(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # 16. Pornim botul
-app = ApplicationBuilder().token(TOKEN).concurrent_updates(True).build()
+app = ApplicationBuilder().token(TOKEN).concurrent_updates(True).post_init(sincronizeaza_reguli).build()   # NOU: reguli comune la pornire
 app.add_handler(CommandHandler("nou", nou))
 app.add_handler(CommandHandler("copy_ads", copy_ads))                                  # NOU
 app.add_handler(MessageHandler(filters.Regex(r"^/copy[-_]?ads\b"), copy_ads))          # NOU: și /copy-ads
 app.add_handler(CommandHandler("showusage", showusage))
+app.add_handler(CommandHandler("reguli", reguli))     # NOU
+app.add_handler(CommandHandler("sterge", sterge))     # NOU
 app.add_handler(CallbackQueryHandler(buton_apasat))
 app.add_handler(MessageHandler(filters.PHOTO | filters.Document.ALL, primeste_poza))   # NOU: orice fișier
 app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, raspunde))

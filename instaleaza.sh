@@ -29,7 +29,13 @@ else
    Dacă proiectul e privat, cere-i lui Eduard folderul (zip), dezarhivează-l și rulează instaleaza.sh din el."
     unzip -q "$TMP/bot.zip" -d "$TMP"
     mkdir -p "$DEST"
+    for f in invatat.md reguli-sterse.txt; do               # regulile tale rămân, cele noi vin la pornire
+        [ -f "$DEST/$f" ] && cp "$DEST/$f" "$TMP/pastrez-$f"
+    done
     cp -R "$TMP"/*-main/. "$DEST/"          # .env, .venv și uploads existente rămân neatinse
+    for f in invatat.md reguli-sterse.txt; do
+        [ -f "$TMP/pastrez-$f" ] && cp "$TMP/pastrez-$f" "$DEST/$f"
+    done
     rm -rf "$TMP"
     ok "Botul e în $DEST"
 fi
