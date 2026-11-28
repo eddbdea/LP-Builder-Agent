@@ -12,6 +12,49 @@ Botul folosește abonamentul tău Claude (Pro sau Max) prin Claude Agent SDK, nu
 
 ---
 
+## ⚡ Instalare rapidă (recomandat)
+
+O singură comandă instalează tot: botul, Python, pachetele și Claude. Apoi un asistent te întreabă, pe rând, tokenul de Telegram și cheile Shopify, le verifică pe loc și pune pe Desktop scurtătura **„Pornește Onyx”**.
+
+Înainte să începi, ai nevoie de:
+- un cont Claude **Pro sau Max**;
+- un bot creat la **@BotFather** pe Telegram (pasul 1.1 de mai jos, 2 minute);
+- aplicația Shopify cu **Client ID** și **Client secret** (pasul 1.4 de mai jos).
+
+ID-ul tău de Telegram nu trebuie să-l cauți: asistentul te roagă să-i scrii botului „salut” și îl află singur.
+
+### Pe Mac
+
+Deschide **Terminal** (Cmd + Spațiu → scrie „Terminal” → Enter), lipește rândul de mai jos și apasă Enter:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/eddbdea/LP-Builder-Agent/main/instaleaza.sh | bash
+```
+
+### Pe Windows
+
+Deschide **PowerShell** (Start → scrie „PowerShell” → Enter), lipește rândul de mai jos și apasă Enter:
+
+```powershell
+irm https://raw.githubusercontent.com/eddbdea/LP-Builder-Agent/main/instaleaza.ps1 | iex
+```
+
+### Ai primit botul ca folder (zip)?
+
+Dezarhivează-l, apoi:
+- **Windows:** dublu-click pe **`instaleaza.bat`**.
+- **Mac:** în Terminal scrii `bash ` (cu spațiu), tragi fișierul **`instaleaza.sh`** în fereastră și apeși Enter.
+
+### După instalare
+
+- Pornești botul cu dublu-click pe **„Pornește Onyx”** de pe Desktop. Lași fereastra deschisă cât vrei să meargă botul.
+- Vrei să schimbi o cheie? Rulezi din nou comanda de instalare: păstrează ce e bun și te întreabă doar ce vrei să schimbi.
+- Botul se instalează în folderul `LP-Builder-Agent` din folderul tău de utilizator.
+
+Mai jos e instalarea manuală, pas cu pas, și de unde iei fiecare cheie.
+
+---
+
 ## Ce îți trebuie
 
 | | De unde |
@@ -72,12 +115,12 @@ showusage - Cât mai ai din limita Claude
 ### 1.2 `TELEGRAM_ALLOWED_CHAT_ID` — ID-ul tău de Telegram
 
 1. În Telegram caută **@userinfobot** și apasă **Start**.
-2. Îți răspunde cu datele tale. Copiază numărul de la **Id**, de exemplu `8587887520`.
+2. Îți răspunde cu datele tale. Copiază numărul de la **Id**, de exemplu `123456789`.
 3. Pune-l în `.env`:
    ```
-   TELEGRAM_ALLOWED_CHAT_ID=8587887520
+   TELEGRAM_ALLOWED_CHAT_ID=123456789
    ```
-4. Pentru mai mulți oameni, pui ID-urile separate prin virgulă, fără spații: `8587887520,123456789`.
+4. Pentru mai mulți oameni, pui ID-urile separate prin virgulă, fără spații: `123456789,987654321`.
 
 Botul ignoră pe oricine nu e în lista asta.
 
@@ -85,10 +128,10 @@ Botul ignoră pe oricine nu e în lista asta.
 
 1. Intră în **Shopify Admin** (admin.shopify.com).
 2. **Settings** (Setări, stânga jos) → **Domains** (Domenii).
-3. Copiază domeniul care se termină în **`.myshopify.com`**, de exemplu `b77w9x-rx.myshopify.com`. Nu domeniul tău public (gen `superpractic.com`).
+3. Copiază domeniul care se termină în **`.myshopify.com`**, de exemplu `magazinul-tau.myshopify.com`. Nu domeniul tău public (gen `superpractic.com`).
 4. Pune-l în `.env`, fără `https://`:
    ```
-   SHOPIFY_STORE=b77w9x-rx.myshopify.com
+   SHOPIFY_STORE=magazinul-tau.myshopify.com
    ```
 
 ### 1.4 `SHOPIFY_CLIENT_ID` și `SHOPIFY_CLIENT_SECRET` — aplicația Shopify
@@ -97,7 +140,7 @@ Botul vorbește cu magazinul printr-o aplicație creată de tine în **Shopify D
 
 **A. Creezi aplicația**
 1. Intră pe **[dev.shopify.com/dashboard](https://dev.shopify.com/dashboard)** și loghează-te cu contul magazinului.
-2. Apasă **Create app** → **Start from Dev Dashboard**.
+2. Apasă **Create app**.
 3. Dă-i un nume, de exemplu `Onyx Bot`, și apasă **Create**.
 
 **B. Alegi permisiunile și publici o versiune**
@@ -131,8 +174,8 @@ Dacă adaugi mai târziu permisiuni noi, faci o versiune nouă (pasul B) și le 
 
 ```
 TELEGRAM_BOT_TOKEN=123456789:AAH4k...
-TELEGRAM_ALLOWED_CHAT_ID=8587887520
-SHOPIFY_STORE=b77w9x-rx.myshopify.com
+TELEGRAM_ALLOWED_CHAT_ID=123456789
+SHOPIFY_STORE=magazinul-tau.myshopify.com
 SHOPIFY_CLIENT_ID=a1b2c3...
 SHOPIFY_CLIENT_SECRET=shpss_...
 SHOPIFY_API_VERSION=2026-10
@@ -146,7 +189,7 @@ Fără ghilimele și fără spații în jurul lui `=`. `.env` nu se urcă niciod
 
 ---
 
-## 3. Instalare pe macOS
+## 2. Instalare pe macOS
 
 Deschide Terminal (sau Ghostty) și rulează pe rând:
 
@@ -185,7 +228,7 @@ cd ~/Desktop/LP-Builder-Agent
 
 ---
 
-## 4. Instalare pe Windows
+## 3. Instalare pe Windows
 
 Deschide **PowerShell** (nu trebuie ca Administrator).
 
@@ -231,7 +274,7 @@ cd $HOME\Desktop\LP-Builder-Agent
 
 ---
 
-## 5. Folosirea pe Telegram
+## 4. Folosirea pe Telegram
 
 Scrie-i botului din contul al cărui ID l-ai pus în `.env`.
 
@@ -249,7 +292,7 @@ Scrie-i botului din contul al cărui ID l-ai pus în `.env`.
 
 ---
 
-## 6. Structura proiectului
+## 5. Structura proiectului
 
 ```
 LP-Builder-Agent/
@@ -258,6 +301,10 @@ LP-Builder-Agent/
 ├── .claude/skills/        # skill-uri pe care agentul le folosește singur
 │   ├── frontend-design/   # design de pagini
 │   └── reclame-video/     # texte de reclamă + exemple câștigătoare
+├── instaleaza.sh          # instalare automată pe macOS
+├── instaleaza.ps1         # instalare automată pe Windows
+├── instaleaza.bat         # dublu-click pentru instaleaza.ps1 (Windows)
+├── configureaza.py        # asistentul care completează .env și verifică cheile
 ├── porneste.sh            # pornire pe macOS (ține Mac-ul treaz)
 ├── porneste.bat           # pornire pe Windows
 ├── requirements.txt       # pachetele Python
@@ -269,11 +316,12 @@ LP-Builder-Agent/
 
 ---
 
-## 7. Probleme frecvente
+## 6. Probleme frecvente
 
 | Problema | Rezolvare |
 |---|---|
-| `KeyError: 'TELEGRAM_BOT_TOKEN'` (sau alt nume) | Lipsește valoarea din `.env`, sau `.env` nu e în folderul proiectului |
+| `KeyError: 'TELEGRAM_BOT_TOKEN'` (sau alt nume) | Lipsește valoarea din `.env`. Rulează asistentul: `.venv/bin/python configureaza.py` (Mac) sau `.venv\Scripts\python configureaza.py` (Windows) |
+| Comanda rapidă spune că nu poate descărca botul | Proiectul e privat pe GitHub: cere folderul ca zip și folosește varianta „Ai primit botul ca folder” |
 | Botul nu răspunde deloc | Verifică `TELEGRAM_ALLOWED_CHAT_ID`; botul ignoră pe oricine nu e în listă |
 | Eroare de autentificare Claude | Rulează din nou `claude` și loghează-te cu contul Pro/Max |
 | „Pillow nu e instalat” | `pip install -r requirements.txt` cu mediul `.venv` activat |
