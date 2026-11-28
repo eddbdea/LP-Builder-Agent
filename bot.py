@@ -449,7 +449,7 @@ optiuni = ClaudeAgentOptions(
     cwd=str(FOLDER),
     setting_sources=["project"],
     mcp_servers={"shopify": server_shopify},
-    allowed_tools=["WebSearch", "WebFetch", "Agent", "Read", UNEALTA_SHOPIFY, UNEALTA_POZA, UNEALTA_PAGINA],
+    allowed_tools=["WebSearch", "WebFetch", "Agent", "Read", "Skill", UNEALTA_SHOPIFY, UNEALTA_POZA, UNEALTA_PAGINA],
     disallowed_tools=["Bash", "Edit", "Write", "NotebookEdit", "TodoWrite"],
     agents={"copywriter": copywriter},
     max_turns=40,
@@ -676,6 +676,21 @@ async def arata_progres(chat, stare, progres, stop):
 
 # 11b. NOU: transformă formatarea lui Claude (Markdown: **, `, #, -) în formatarea Telegram
 def frumos(text):
+    # NOU: blocurile ```...``` devin <pre>, pe care Telegram le copiază dintr-o atingere
+    parti = re.split(r"```[a-zA-Z]*\n?(.*?)```", text, flags=re.S)
+    if len(parti) > 1:
+        rezultat = []
+        for i, parte in enumerate(parti):
+            if i % 2:
+                rezultat.append("<pre>" + html.escape(parte.strip("\n"), quote=False) + "</pre>")
+            elif parte.strip():
+                spatiu = "\n" if i and parte.startswith("\n\n") else ""   # rând gol între reclame
+                rezultat.append(spatiu + frumos_text(parte))
+        return re.sub(r"\n{3,}", "\n\n", "\n".join(rezultat)).strip()
+    return frumos_text(text)
+
+
+def frumos_text(text):
     text = html.escape(text, quote=False)          # <strong> din copy apare ca text, nu strică mesajul
     linii = []
     for linie in text.split("\n"):
@@ -800,7 +815,7 @@ async def buton_apasat(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def raspunde(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.id not in ALLOWED_IDS:
         return
-    await proceseaza(update, update.message.text)
+    await proceseaza(update, cu_mod_reclame(update.effective_chat.id, update.message.text))
 
 
 # 14. Poză (trimisă ca poză sau ca fișier)
@@ -853,6 +868,7 @@ async def trimite_albumul(cheie):
         f"Dacă trebuie urcate în Shopify, folosește fișierele, în ordine: {', '.join(str(c) for c in shopify)}\n"
         f"Mesajul lui: {text_insotitor}"
     )
+    prompt = cu_mod_reclame(album["update"].effective_chat.id, prompt)
     await proceseaza(album["update"], prompt, poze=poze)
 
 
@@ -904,6 +920,30 @@ async def primeste_poza(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # 15. Comenzi
+# NOU: /copy-ads — botul întreabă, iar răspunsul tău merge la Claude cu skill-ul de reclame
+INTREBARE_RECLAME = ("Salutare! Trimite-mi pagina produsului căruia vrei să-i facem texte pentru reclame.\n\n"
+                     "Dorești să căutăm unghiuri noi, să facem pe un unghi prestabilit de tine "
+                     "sau variații ale unui unghi deja câștigător?")
+asteapta_reclame = set()   # chat-urile care tocmai au dat /copy-ads
+
+
+def cu_mod_reclame(chat_id, text):
+    if chat_id not in asteapta_reclame:
+        return text
+    asteapta_reclame.discard(chat_id)
+    return ("[/copy-ads] Eduard vrea texte pentru reclame video. Folosește skill-ul reclame-video "
+            "și urmează-l întocmai (fluxul /copy-ads, taguri ElevenLabs la fiecare text).\n"
+            f"L-am întrebat deja: „{INTREBARE_RECLAME}”\n"
+            f"Răspunsul lui: {text}")
+
+
+async def copy_ads(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_chat.id not in ALLOWED_IDS:
+        return
+    asteapta_reclame.add(update.effective_chat.id)
+    await update.effective_message.reply_text(INTREBARE_RECLAME)
+
+
 async def nou(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.id not in ALLOWED_IDS:
         return
@@ -922,6 +962,8 @@ async def showusage(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # 16. Pornim botul
 app = ApplicationBuilder().token(TOKEN).concurrent_updates(True).build()
 app.add_handler(CommandHandler("nou", nou))
+app.add_handler(CommandHandler("copy_ads", copy_ads))                                  # NOU
+app.add_handler(MessageHandler(filters.Regex(r"^/copy[-_]?ads\b"), copy_ads))          # NOU: și /copy-ads
 app.add_handler(CommandHandler("showusage", showusage))
 app.add_handler(CallbackQueryHandler(buton_apasat))
 app.add_handler(MessageHandler(filters.PHOTO | filters.Document.ALL, primeste_poza))   # NOU: orice fișier

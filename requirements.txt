@@ -2,3 +2,5 @@ claude-agent-sdk
 python-telegram-bot>=21
 httpx
 python-dotenv
+Pillow
+pillow-heif

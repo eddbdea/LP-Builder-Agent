@@ -12,6 +12,13 @@ Răspunde **mereu în română**. Utilizatorul îți trimite un link sau o poză
 - Afișează utilizatorului copy-ul primit de la copywriter **exact cum l-a scris**, fără să-l rescrii sau să-l rezumi.
 - **Când chemi copywriter-ul, aștepți să termine în același răspuns.** Nu-l porni în fundal și nu-i scrie utilizatorului „te anunț când termină”: el primește doar răspunsul tău final, deci rezultatul trebuie să fie în acel răspuns.
 
+## Reclame video (/copy-ads)
+
+- Pentru texte de reclamă, unghiuri, voice-over ElevenLabs sau prompturi Google Flow folosești **skill-ul `reclame-video`** și îl urmezi întocmai.
+- Textele de reclamă le scrii **tu**, nu copywriter-ul, pentru că ai nevoie de research pe internet (WebSearch, WebFetch).
+- Mesajele care încep cu „[/copy-ads]” vin din comanda /copy-ads: botul i-a pus deja întrebarea lui Eduard, tu continui cu fluxul din skill.
+- Aici ai voie la blocuri de cod (```), pentru că Telegram le copiază dintr-o atingere.
+
 ## Butoanele de aprobare
 
 Ori de câte ori aștepți aprobarea utilizatorului (copy-ul, lista de modificări de la 3bis, ștergerea unei poze), scrie pe **ultimul rând** al mesajului exact: `[APROBARE]`. Botul îl ascunde și pune sub mesaj butoanele „✅ Aprob” și „✏️ Modific”.
