@@ -20,35 +20,129 @@ Botul folosește abonamentul tău Claude (Pro sau Max) prin Claude Agent SDK, nu
 | **Python 3.12** sau mai nou | [python.org/downloads](https://www.python.org/downloads/) |
 | **Git** | macOS îl are; pe Windows [git-scm.com](https://git-scm.com/download/win) |
 | **Claude Code**, doar ca să te loghezi o dată | [code.claude.com/docs/en/setup](https://code.claude.com/docs/en/setup) |
-| Un **bot de Telegram** și ID-ul tău de Telegram | pașii de mai jos |
-| O **aplicație Shopify** cu acces la Admin API | pașii de mai jos |
+| Un **bot de Telegram** și ID-ul tău de Telegram | pasul 1 |
+| O **aplicație Shopify** cu acces la Admin API | pasul 1 |
 
 ---
 
-## 1. Botul de Telegram
+## 1. Ce pui în `.env` și de unde iei fiecare valoare
 
-1. În Telegram, deschide **@BotFather** și scrie `/newbot`.
-2. Alege un nume și un username (trebuie să se termine în `bot`).
-3. BotFather îți dă un **token** de forma `123456789:AA...`. Îl pui mai târziu în `.env` la `TELEGRAM_BOT_TOKEN`.
-4. Află-ți **ID-ul de Telegram**: scrie-i lui **@userinfobot** și copiază numărul primit. Îl pui la `TELEGRAM_ALLOWED_CHAT_ID`. Doar ID-urile de acolo pot vorbi cu botul (mai multe, separate prin virgulă).
-5. Opțional, meniul de comenzi: la @BotFather scrie `/setcommands`, alege botul și trimite:
+Toate cheile stau într-un singur fișier, `.env`, în folderul proiectului. Îl faci din model (`.env.example`) la pasul de instalare. Mai jos e exact de unde iei fiecare valoare.
+
+| Variabila din `.env` | Ce e | De unde o iei |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | Cheia botului de Telegram | @BotFather, pasul 1.1 |
+| `TELEGRAM_ALLOWED_CHAT_ID` | ID-ul tău de Telegram | @userinfobot, pasul 1.2 |
+| `SHOPIFY_STORE` | Adresa `.myshopify.com` a magazinului | Shopify Admin, pasul 1.3 |
+| `SHOPIFY_CLIENT_ID` | ID-ul aplicației Shopify | Shopify Dev Dashboard, pasul 1.4 |
+| `SHOPIFY_CLIENT_SECRET` | Parola aplicației Shopify | Shopify Dev Dashboard, pasul 1.4 |
+| `SHOPIFY_API_VERSION` | Versiunea API Shopify | Lași `2026-10` |
+| `MODEL_RESEARCH`, `EFFORT_RESEARCH`, `MODEL_COPY`, `EFFORT_COPY` | Ce model Claude folosește botul | Opțional, lași cum sunt |
+
+Nu ai nevoie de cheie API Anthropic: botul folosește abonamentul tău Claude, după ce te loghezi o dată cu comanda `claude` (pasul de instalare).
+
+### 1.1 `TELEGRAM_BOT_TOKEN` — tokenul botului
+
+1. Deschide Telegram (pe telefon sau calculator).
+2. Caută **@BotFather** (are bifă albastră) și apasă **Start**.
+3. Scrie `/newbot`.
+4. Când te întreabă de **nume**, scrie numele afișat al botului, de exemplu `Onyx SuperPractic`.
+5. Când te întreabă de **username**, scrie un nume unic care se termină în `bot`, de exemplu `onyx_superpractic_bot`.
+6. BotFather îți răspunde cu un mesaj care conține tokenul, de forma:
    ```
-   copy_ads - Texte pentru reclame video
-   nou - Conversație nouă
-   showusage - Cât mai ai din limita Claude
+   123456789:AAH4k...restul-tokenului
+   ```
+7. Copiază tot tokenul și pune-l în `.env`:
+   ```
+   TELEGRAM_BOT_TOKEN=123456789:AAH4k...restul-tokenului
+   ```
+8. Deschide botul nou (linkul `t.me/...` din mesajul lui BotFather) și apasă **Start**, ca să-ți poată scrie.
+
+Ai pierdut tokenul? La @BotFather scrie `/mybots` → alegi botul → **API Token**.
+
+Un bot poate rula pe **un singur calculator odată**. Dacă îl pornești în două locuri cu același token, Telegram dă eroare de conflict. Fiecare om care vrea botul lui își face propriul bot la @BotFather.
+
+Opțional, meniul de comenzi: la @BotFather scrie `/setcommands`, alege botul și trimite:
+```
+copy_ads - Texte pentru reclame video
+nou - Conversație nouă
+showusage - Cât mai ai din limita Claude
+```
+
+### 1.2 `TELEGRAM_ALLOWED_CHAT_ID` — ID-ul tău de Telegram
+
+1. În Telegram caută **@userinfobot** și apasă **Start**.
+2. Îți răspunde cu datele tale. Copiază numărul de la **Id**, de exemplu `8587887520`.
+3. Pune-l în `.env`:
+   ```
+   TELEGRAM_ALLOWED_CHAT_ID=8587887520
+   ```
+4. Pentru mai mulți oameni, pui ID-urile separate prin virgulă, fără spații: `8587887520,123456789`.
+
+Botul ignoră pe oricine nu e în lista asta.
+
+### 1.3 `SHOPIFY_STORE` — adresa magazinului
+
+1. Intră în **Shopify Admin** (admin.shopify.com).
+2. **Settings** (Setări, stânga jos) → **Domains** (Domenii).
+3. Copiază domeniul care se termină în **`.myshopify.com`**, de exemplu `b77w9x-rx.myshopify.com`. Nu domeniul tău public (gen `superpractic.com`).
+4. Pune-l în `.env`, fără `https://`:
+   ```
+   SHOPIFY_STORE=b77w9x-rx.myshopify.com
    ```
 
-## 2. Aplicația Shopify
+### 1.4 `SHOPIFY_CLIENT_ID` și `SHOPIFY_CLIENT_SECRET` — aplicația Shopify
 
-Botul se conectează la magazin cu o aplicație creată în **Shopify Dev Dashboard** și instalată pe magazinul tău.
+Botul vorbește cu magazinul printr-o aplicație creată de tine în **Shopify Dev Dashboard**. Aplicația și magazinul trebuie să fie în aceeași organizație Shopify (contul cu care deții magazinul).
 
-1. Intră în [dev.shopify.com](https://dev.shopify.com) → **Apps** → **Create app**.
-2. La **Access scopes** bifează cel puțin: `read_products`, `write_products`, `read_themes`, `write_themes`, `read_files`, `write_files`.
-3. Instalează aplicația pe magazinul tău.
-4. Din setările aplicației copiază **Client ID** și **Client secret**. Le pui în `.env` la `SHOPIFY_CLIENT_ID` și `SHOPIFY_CLIENT_SECRET`.
-5. `SHOPIFY_STORE` e adresa `.myshopify.com` a magazinului (o vezi în Shopify Admin → Settings → Domains).
+**A. Creezi aplicația**
+1. Intră pe **[dev.shopify.com/dashboard](https://dev.shopify.com/dashboard)** și loghează-te cu contul magazinului.
+2. Apasă **Create app** → **Start from Dev Dashboard**.
+3. Dă-i un nume, de exemplu `Onyx Bot`, și apasă **Create**.
 
-Botul își cere singur tokenul de acces și îl reînnoiește la 24 de ore.
+**B. Alegi permisiunile și publici o versiune**
+1. În aplicație, în meniul din stânga, apasă **Versions**.
+2. La **App URL** poți lăsa `https://shopify.dev/apps/default-app-home` (botul nu are interfață în Shopify).
+3. La **Access** → **Scopes**, adaugă:
+   ```
+   read_products,write_products,read_themes,write_themes,read_files,write_files
+   ```
+4. Apasă **Release**, apoi încă o dată **Release** în fereastra de confirmare.
+
+**C. Instalezi aplicația pe magazin**
+1. Mergi la **Home** (stânga sus, în aplicație).
+2. Apasă **Install app**, alege magazinul tău și apasă **Install**.
+3. Acceptă permisiunile cerute.
+
+**D. Copiezi cheile**
+1. În aplicație, apasă **Settings**.
+2. La **Credentials** copiază **Client ID** și **Client secret** (apeși pe ochi sau pe copiere ca să vezi secretul).
+3. Pune-le în `.env`:
+   ```
+   SHOPIFY_CLIENT_ID=a1b2c3...
+   SHOPIFY_CLIENT_SECRET=shpss_...
+   ```
+
+Botul își cere singur tokenul de acces cu aceste chei și îl reînnoiește la 24 de ore. Nu trebuie să copiezi niciun alt token din Shopify.
+
+Dacă adaugi mai târziu permisiuni noi, faci o versiune nouă (pasul B) și le aprobi în Shopify Admin → Apps.
+
+### Exemplu de `.env` completat
+
+```
+TELEGRAM_BOT_TOKEN=123456789:AAH4k...
+TELEGRAM_ALLOWED_CHAT_ID=8587887520
+SHOPIFY_STORE=b77w9x-rx.myshopify.com
+SHOPIFY_CLIENT_ID=a1b2c3...
+SHOPIFY_CLIENT_SECRET=shpss_...
+SHOPIFY_API_VERSION=2026-10
+MODEL_RESEARCH=sonnet
+EFFORT_RESEARCH=medium
+MODEL_COPY=sonnet
+EFFORT_COPY=high
+```
+
+Fără ghilimele și fără spații în jurul lui `=`. `.env` nu se urcă niciodată pe GitHub și nu se trimite pe grupuri: cine are cheile are acces la magazin.
 
 ---
 
@@ -183,6 +277,7 @@ LP-Builder-Agent/
 | Botul nu răspunde deloc | Verifică `TELEGRAM_ALLOWED_CHAT_ID`; botul ignoră pe oricine nu e în listă |
 | Eroare de autentificare Claude | Rulează din nou `claude` și loghează-te cu contul Pro/Max |
 | „Pillow nu e instalat” | `pip install -r requirements.txt` cu mediul `.venv` activat |
-| Eroare 401/403 de la Shopify | Client ID / secret greșite, aplicația nu e instalată pe magazin sau lipsesc permisiuni (pasul 2) |
+| Eroare 401/403 de la Shopify | Client ID / secret greșite, aplicația nu e instalată pe magazin sau lipsesc permisiuni (pasul 1.4) |
+| `Conflict: terminated by other getUpdates request` | Același bot rulează și pe alt calculator; oprește-l acolo sau fă-ți bot propriu (pasul 1.1) |
 | `/copy-ads` nu folosește formatul de reclame | Verifică dacă există `.claude/skills/reclame-video/SKILL.md` și repornește botul |
 | Pe Mac: `permission denied: ./porneste.sh` | `chmod +x porneste.sh` |
