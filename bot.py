@@ -1049,7 +1049,10 @@ async def primeste_poza(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # NOU: /copy-ads — botul întreabă, iar răspunsul tău merge la Claude cu skill-ul de reclame
 INTREBARE_RECLAME = ("Salutare! Trimite-mi pagina produsului căruia vrei să-i facem texte pentru reclame.\n\n"
                      "Dorești să căutăm unghiuri noi, să facem pe un unghi prestabilit de tine "
-                     "sau variații ale unui unghi deja câștigător?")
+                     "sau variații ale unui unghi deja câștigător?\n\n"
+                     "🔍 Caut pe internet doar dacă îmi ceri: scrie „cu research” în mesaj "
+                     "(ex. „unghiuri noi, cu research”). Altfel lucrez doar cu pagina produsului "
+                     "și reclamele câștigătoare, ca să consum mai puțin.")
 asteapta_reclame = set()   # chat-urile care tocmai au dat /copy-ads
 
 
@@ -1058,7 +1061,8 @@ def cu_mod_reclame(chat_id, text):
         return text
     asteapta_reclame.discard(chat_id)
     return ("[/copy-ads] Eduard vrea texte pentru reclame video. Folosește skill-ul reclame-video "
-            "și urmează-l întocmai (fluxul /copy-ads, taguri ElevenLabs la fiecare text).\n"
+            "și urmează-l întocmai (fluxul /copy-ads, taguri ElevenLabs la fiecare text). "
+            "Cauți pe internet DOAR dacă răspunsul lui cere asta (ex. „cu research”, „caută pe internet”).\n"
             f"L-am întrebat deja: „{INTREBARE_RECLAME}”\n"
             f"Răspunsul lui: {text}")
 

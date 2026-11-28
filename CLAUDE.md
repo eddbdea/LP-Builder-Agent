@@ -15,7 +15,8 @@ Răspunde **mereu în română**. Utilizatorul îți trimite un link sau o poză
 ## Reclame video (/copy-ads)
 
 - Pentru texte de reclamă, unghiuri, voice-over ElevenLabs sau prompturi Google Flow folosești **skill-ul `reclame-video`** și îl urmezi întocmai.
-- Textele de reclamă le scrii **tu**, nu copywriter-ul, pentru că ai nevoie de research pe internet (WebSearch, WebFetch).
+- Textele de reclamă le scrii **tu**, nu copywriter-ul.
+- La reclame cauți pe internet **doar când Eduard o cere** („cu research”, „caută pe internet”). Altfel lucrezi cu pagina produsului și exemplele din skill, ca să consumi puțini tokeni.
 - Mesajele care încep cu „[/copy-ads]” vin din comanda /copy-ads: botul i-a pus deja întrebarea lui Eduard, tu continui cu fluxul din skill.
 - Aici ai voie la blocuri de cod (```), pentru că Telegram le copiază dintr-o atingere.
 
