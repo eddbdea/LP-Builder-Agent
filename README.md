@@ -29,7 +29,7 @@ Instalarea de mai jos e doar dacă vrei botul tău, pe calculatorul tău.
 | **Cont Claude Pro sau Max** | [claude.ai](https://claude.ai) |
 | **Cont ChatGPT Plus sau Pro**, pentru poze | [chatgpt.com](https://chatgpt.com) |
 | **Un bot de Telegram al tău** | În Telegram, scrie-i lui **@BotFather** `/newbot`, alege un nume și un username care se termină în `bot`. Păstrează **tokenul** primit. Nu folosi tokenul botului lui Eduard: același bot nu poate rula pe două calculatoare deodată. |
-| **Cheile Shopify** | Aplicația botului e **deja creată și instalată** pe magazinul SuperPractic, deci nu creezi și nu instalezi alta. Iei doar cheile ei: intri pe [dev.shopify.com/dashboard](https://dev.shopify.com/dashboard) cu contul tău de Shopify → deschizi aplicația botului → **Settings** → copiezi **Client ID** și **Client secret**. Adresa magazinului (`....myshopify.com`) o vezi în Shopify Admin → Settings → Domains. Dacă nu vezi aplicația în Dev Dashboard, cere-i lui Eduard cheile pe privat. |
+| **Cheile Shopify** | Aplicația botului e **deja creată și instalată** pe magazinul SuperPractic, deci nu creezi și nu instalezi alta. Iei doar cheile ei: intri pe [dev.shopify.com/dashboard](https://dev.shopify.com/dashboard) cu contul tău de Shopify → deschizi aplicația botului → **Settings** → copiezi **Client ID** și **Client secret**. Adresa magazinului (`....myshopify.com`) o vezi în Shopify Admin → Settings → Domains. |
 
 Doar pentru **alt magazin**, care nu are încă aplicația: pe [dev.shopify.com/dashboard](https://dev.shopify.com/dashboard) → **Create app** → **Versions**: pui permisiunile de mai jos și apeși **Release** → **Install app** pe magazin → din **Settings** copiezi **Client ID** și **Client secret**.
 
