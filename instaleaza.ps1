@@ -54,6 +54,36 @@ if ($Aici -and (Test-Path (Join-Path $Aici "bot.py"))) {
 }
 Set-Location $Dest
 
+# Python: intai cel oficial de pe python.org (semnat, Windows nu-l blocheaza),
+# abia apoi cel adus de uv (pe unele calculatoare Smart App Control il blocheaza)
+function Python-Merge {
+    if (-not (Test-Path ".venv\Scripts\python.exe")) { return $false }
+    $v = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    & .venv\Scripts\python.exe -c "print(1)" 2>$null | Out-Null
+    $ok = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = $v
+    return $ok
+}
+function Fa-Python {
+    $v = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    if (Test-Path ".venv") { Rename-Item .venv (".venv-vechi-" + (Get-Date -Format "yyyyMMddHHmmss")) }
+    uv venv --python 3.13 --python-preference only-system .venv 2>&1 | Out-Null
+    if (-not (Python-Merge)) {
+        if (Test-Path ".venv") { Remove-Item .venv -Recurse -Force }
+        if (Get-Command winget -ErrorAction SilentlyContinue) {
+            Write-Host "  Instalez Python oficial de pe python.org (1-2 minute)..."
+            winget install -e --id Python.Python.3.13 --scope user --silent --accept-source-agreements --accept-package-agreements | Out-Null
+        }
+        uv venv --python 3.13 --python-preference only-system .venv 2>&1 | Out-Null
+    }
+    if (-not (Python-Merge)) {
+        if (Test-Path ".venv") { Remove-Item .venv -Recurse -Force }
+        uv venv --python 3.13 .venv 2>&1 | Out-Null
+    }
+    $ErrorActionPreference = $v
+    return (Python-Merge)
+}
+
 # 2. uv: instaleaza Python si pachetele, fara drepturi de administrator
 Pas "2/6 Pregatesc Python"
 if (-not (Are "uv")) {
@@ -61,7 +91,9 @@ if (-not (Are "uv")) {
     $env:Path = "$HOME\.local\bin;$env:Path"
 }
 if (-not (Are "uv")) { Opreste "Nu am putut instala uv (instalatorul de Python)." }
-if (-not (Test-Path ".venv")) { uv venv --python 3.13 .venv | Out-Null }
+if (-not (Python-Merge)) {
+    if (-not (Fa-Python)) { Opreste "Windows nu lasa Python sa ruleze. Instaleaza Python 3.13 de pe https://www.python.org/downloads/ (bifeaza Add python.exe to PATH), apoi ruleaza din nou instalarea." }
+}
 Ok "Python e gata"
 
 Pas "3/6 Instalez pachetele botului"
@@ -71,9 +103,7 @@ $vechi = $ErrorActionPreference; $ErrorActionPreference = "Continue"
 # Pillow (pozele) nu merge pe Python prea nou: refacem mediul pe 3.13
 & .venv\Scripts\python.exe -c "import PIL" 2>$null
 if ($LASTEXITCODE -ne 0) {
-    Rename-Item .venv (".venv-vechi-" + (Get-Date -Format "yyyyMMddHHmmss"))
-    uv venv --python 3.13 .venv | Out-Null
-    uv pip install --python .venv\Scripts\python.exe -r requirements.txt | Out-Null
+    if (Fa-Python) { uv pip install --python .venv\Scripts\python.exe -r requirements.txt | Out-Null }
 }
 & .venv\Scripts\python.exe -c "import PIL" 2>$null
 $merge = ($LASTEXITCODE -eq 0)
